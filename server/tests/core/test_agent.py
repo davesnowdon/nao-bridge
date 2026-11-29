@@ -2,6 +2,7 @@ import asyncio
 import importlib.util
 import json
 import queue
+import socket
 import sys
 import threading
 import types
@@ -117,6 +118,22 @@ def bare_agent(module):
         lambda *args: None,
     )
     return agent
+
+
+def test_outbound_oversize_reports_event_lane_and_frame_size(agent_module, caplog):
+    closed = threading.Event()
+    shutdowns = []
+    conn = types.SimpleNamespace(
+        sendall=lambda _: pytest.fail("Oversized frame sent"),
+        shutdown=shutdowns.append,
+    )
+    message = {"type": "connection", "data": "x" * agent_module.MAX_EVENT_FRAME}
+    size = len(json.dumps(message, separators=(",", ":")).encode()) + 1
+
+    bare_agent(agent_module).write_replies(conn, DrainQueue(message), closed, "events")
+    assert closed.is_set() and shutdowns == [socket.SHUT_RDWR]
+    assert f"events lane rejected outbound frame: frame has {size} bytes" in caplog.text
+    assert f"limit is {agent_module.MAX_EVENT_FRAME} bytes" in caplog.text
 
 
 def test_stop_includes_completed_control_without_ordinary_ledger_entry(agent_module):
@@ -436,7 +453,14 @@ def test_native_joint_discovery_and_observation_preserve_units_and_sources(agent
     assert joints["LHand"]["unit"] == "ratio"
     assert joints["HeadYaw"]["unit"] == "rad"
     assert joints["LHipYawPitch"]["coupled_with"] == ["RHipYawPitch"]
-    assert observer.chains["LArm"] == ["LShoulderPitch", "LHand"]
+    assert observer.chains["LArm"] == [
+        "LShoulderPitch",
+        "LShoulderRoll",
+        "LElbowYaw",
+        "LElbowRoll",
+        "LWristYaw",
+        "LHand",
+    ]
     state = observer.sample_joints()
     assert state["measured"]["HeadYaw"] == 0.1
     assert state["commanded"]["HeadYaw"] == 0.2

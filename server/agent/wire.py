@@ -12,6 +12,10 @@ MAX_FRAME = 16384
 MAX_EVENT_FRAME = 65536
 
 
+class OversizedFrame(ValueError):
+    pass
+
+
 if hasattr(time, "monotonic"):
     monotonic = time.monotonic
 else:
@@ -36,7 +40,7 @@ def encode(message, max_frame=MAX_FRAME):
         + b"\n"
     )
     if len(data) > max_frame:
-        raise ValueError("oversized frame")
+        raise OversizedFrame("frame has %d bytes, limit is %d bytes" % (len(data), max_frame))
     return data
 
 
