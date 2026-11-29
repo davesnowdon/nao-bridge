@@ -22,10 +22,12 @@ from .playback import AudioSource, prepare_pcm
 
 LOG = logging.getLogger(__name__)
 MAX_FRAME = 16384
+MAX_EVENT_FRAME = 65536
 MAX_CAMERA_HEADER = 2048
 MAX_AUDIO_HEADER = 4096
 MAX_AUDIO_BLOCKS = 8
 MAX_AUDIO_BLOCK_FRAMES = 4096
+AGENT_STOP_GRACE_SECONDS = 1.5
 
 
 def read_camera_slot(path: Path, operation_id: str, size: int) -> bytes:
@@ -178,9 +180,11 @@ class AgentBackend:
         os.chmod(self.root.name, 0o700)
         self.supervisor = asyncio.create_task(self._supervise())
 
-    async def _read(self, reader: asyncio.StreamReader) -> dict[str, Any]:
+    async def _read(
+        self, reader: asyncio.StreamReader, *, max_frame: int = MAX_FRAME
+    ) -> dict[str, Any]:
         raw = await reader.readline()
-        if not raw or not raw.endswith(b"\n") or len(raw) > MAX_FRAME:
+        if not raw or not raw.endswith(b"\n") or len(raw) > max_frame:
             raise BackendUnknown("Agent frame ended or exceeded its bound")
         from .contract import parse_json
 
@@ -236,8 +240,9 @@ class AgentBackend:
         assert self.root is not None
         readers = {}
         for lane in ("priority", "command", "controls", "events"):
+            max_frame = MAX_EVENT_FRAME if lane == "events" else MAX_FRAME
             reader, writer = await asyncio.open_unix_connection(
-                str(Path(self.root.name) / (lane + ".sock")), limit=MAX_FRAME
+                str(Path(self.root.name) / (lane + ".sock")), limit=max_frame
             )
             self.writers[lane] = writer
             message = {"version": 1, "action": "hello", "api": self.api_instance, "lane": lane}
@@ -310,14 +315,18 @@ class AgentBackend:
                         "agent_instance_id": self.instance,
                     },
                 )
-            # Kill an unresponsive agent after losing its lanes. Native outcomes remain unknown.
-            if self.process and self.process.returncode is None:
-                self.process.terminate()
+            process = self.process
+            if process and process.returncode is None and readers:
+                # Give priority EOF and the agent's native stop deadline time to run.
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(process.wait(), AGENT_STOP_GRACE_SECONDS)
+            if process and process.returncode is None:
+                process.terminate()
                 try:
-                    await asyncio.wait_for(self.process.wait(), 2)
+                    await asyncio.wait_for(process.wait(), 2)
                 except TimeoutError:
-                    self.process.kill()
-                    await self.process.wait()
+                    process.kill()
+                    await process.wait()
             await asyncio.sleep(delay)
             delay = min(2.0, delay * 2)
 
@@ -347,7 +356,7 @@ class AgentBackend:
 
     async def _observations(self, reader: asyncio.StreamReader) -> None:
         while True:
-            event = await self._read(reader)
+            event = await self._read(reader, max_frame=MAX_EVENT_FRAME)
             if event.get("agent") != self.instance:
                 raise BackendUnknown("Observation instance mismatch")
             if self.sink:

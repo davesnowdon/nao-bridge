@@ -129,12 +129,17 @@ class FixtureMotion(object):
         self.commanded = {}
         self.calls = []
         self.setpoints = []
-        arms = ("ShoulderPitch", "ShoulderRoll", "ElbowYaw", "ElbowRoll", "Hand")
-        self.chains = {"Head": ["HeadYaw", "HeadPitch"],
-                       "LArm": ["L" + joint for joint in arms],
-                       "RArm": ["R" + joint for joint in arms],
-                       "LLeg": ["LHipYawPitch"], "RLeg": ["RHipYawPitch"]}
-        self.names = sum((self.chains[chain] for chain in ("Head", "LArm", "RArm", "LLeg", "RLeg")), [])
+        arm = ("ShoulderPitch", "ShoulderRoll", "ElbowYaw", "ElbowRoll", "WristYaw", "Hand")
+        leg = ("HipYawPitch", "HipRoll", "HipPitch", "KneePitch", "AnklePitch", "AnkleRoll")
+        self.chains = {
+            "Head": ["HeadYaw", "HeadPitch"],
+            "LArm": ["L" + joint for joint in arm],
+            "LLeg": ["L" + joint for joint in leg],
+            "RLeg": ["R" + joint for joint in leg],
+            "RArm": ["R" + joint for joint in arm],
+        }
+        self.names = [joint for chain in ("Head", "LArm", "LLeg", "RLeg", "RArm")
+                      for joint in self.chains[chain]]
         self.stiffness = dict((name, 0.5) for name in self.names)
         self.awake = True
         self.posture = "StandInit"

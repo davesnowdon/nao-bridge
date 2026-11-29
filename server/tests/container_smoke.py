@@ -15,6 +15,7 @@ import uuid
 import wave
 from contextlib import contextmanager, suppress
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 spec = importlib.util.spec_from_file_location("conformance", "/tests/conformance.py")
 conformance = importlib.util.module_from_spec(spec)
@@ -518,6 +519,14 @@ async def check_native_controls():
             while state.get("connection", {}).get("connection") != "connected":
                 await asyncio.sleep(0.05)
         info = state["connection"]
+        envelope = {
+            "agent": info["agent_instance_id"],
+            "type": "connection",
+            "data": {key: value for key, value in info.items() if key != "agent_instance_id"},
+        }
+        discovery_bytes = len(json.dumps(envelope, separators=(",", ":")).encode("utf-8")) + 1
+        assert 16 * 1024 < discovery_bytes <= 64 * 1024, discovery_bytes
+        print(f"Native discovery: {discovery_bytes}-byte catalog over the event lane", flush=True)
         assert info["joint_controls"]["available"]
         assert (await backend.stop(operation_id="pre-cancel"))["confirmed_ids"] == ["pre-cancel"]
         try:
@@ -973,8 +982,85 @@ async def check_native_controls():
         await backend.close()
 
 
+async def check_native_walk_on_lane_loss():
+    from nao_bridge.config import Settings
+    from nao_bridge.errors import BackendUnknown
+    from nao_bridge.ipc import AgentBackend
+
+    started = asyncio.Event()
+    connections = asyncio.Queue()
+
+    async def observe(kind, data):
+        if kind == "connection" and data["connection"] == "connected":
+            connections.put_nowait(data)
+        if kind == "sample" and data["groups"].get("motion", {}).get("locomotion_active"):
+            started.set()
+
+    with TemporaryDirectory() as directory:
+        marker = Path(directory) / "stop"
+        script = Path(directory) / "agent.py"
+        script.write_text(f"""\
+import sys
+import time
+sys.path.insert(0, "/opt/nao-bridge/agent")
+from agent import Agent
+from motion import FixtureMotion
+
+original_stop = FixtureMotion.stopMove
+
+def stop_move(self):
+    if self.moveIsActive():
+        time.sleep(0.2)
+        original_stop(self)
+        with open({str(marker)!r}, "w") as handle:
+            handle.write("stopped")
+    else:
+        original_stop(self)
+
+FixtureMotion.stopMove = stop_move
+Agent().run()
+""")
+        backend = AgentBackend(Settings(backend="native-fixture", agent_script=script))
+        await backend.start(observe)
+        try:
+            current = await asyncio.wait_for(connections.get(), 5)
+            old_process = backend.process
+            assert old_process is not None
+            walk = asyncio.create_task(
+                backend.motion_action(
+                    "lane-loss-walk",
+                    "walk-session",
+                    {
+                        "kind": "walk",
+                        "names": [joint["name"] for joint in current["joints"]],
+                        "move": {"x": 0.2, "y": 0, "yaw": 0, "speed": 0.3},
+                    },
+                )
+            )
+            try:
+                await asyncio.wait_for(started.wait(), 5)
+                backend.writers["events"].close()
+                try:
+                    await asyncio.wait_for(walk, 3)
+                except BackendUnknown:
+                    pass
+                else:
+                    raise AssertionError("Lost walk reply did not remain unknown")
+                await asyncio.wait_for(old_process.wait(), 5)
+                assert marker.exists(), "The supervisor killed the old agent before stopMove"
+                recovered = await asyncio.wait_for(connections.get(), 5)
+                assert recovered["agent_instance_id"] != current["agent_instance_id"]
+            finally:
+                walk.cancel()
+                await asyncio.gather(walk, return_exceptions=True)
+        finally:
+            await backend.close()
+    print("Native finite walk: priority EOF delivered stop before supervisor restart", flush=True)
+
+
 try:
     until(connected)
+    asyncio.run(check_native_walk_on_lane_loss())
     agent_maps = Path(f"/proc/{agent_pid()}/maps").read_text()
     api_maps = Path(f"/proc/{api.pid}/maps").read_text()
     assert "/opt/legacy/qi167/qi/linux/libqi.so" in agent_maps

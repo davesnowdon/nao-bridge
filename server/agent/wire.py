@@ -10,6 +10,11 @@ import time
 
 VERSION = 1
 MAX_FRAME = 16384
+MAX_EVENT_FRAME = 65536
+
+
+class OversizedFrame(ValueError):
+    pass
 
 
 if hasattr(time, "monotonic"):
@@ -30,13 +35,13 @@ else:
         return value.seconds + value.nanoseconds / 1e9
 
 
-def encode(message):
+def encode(message, max_frame=MAX_FRAME):
     data = (
         json.dumps(message, separators=(",", ":"), allow_nan=False).encode("utf-8")
         + b"\n"
     )
-    if len(data) > MAX_FRAME:
-        raise ValueError("oversized frame")
+    if len(data) > max_frame:
+        raise OversizedFrame("frame has %d bytes, limit is %d bytes" % (len(data), max_frame))
     return data
 
 

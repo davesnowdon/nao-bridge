@@ -1,8 +1,17 @@
 # Increment 4 implementation
 
 This branch continues the [increment 4 delivery plan](delivery-plan.md#increment-4--expression-composition-media-and-complete-release)
-on the increment 3 Wanderer branch. Physical acceptance remains open on
+on `rewrite` after PRs #38 and #40. Physical acceptance remains open on
 NAO6/NAOqi 2.8 and NAOv5/NAOqi 2.1.
+
+The NAO6 media smoke test used `ac037a7` with the IPC framing fix applied. The
+three-second top-camera recording at 5 fps saved a partial AVI with seven frames
+and six reported drops. All saved frames decoded and the checksum matched.
+NAOqi could not find the microphone callback service during
+`ALAudioDevice.setClientPreferences`, so the partial WAV contained zero samples.
+The robot audibly played a separate uploaded two-tone WAV. Capture timing,
+microphone callback delivery, audible stop and the physical presentation remain
+open.
 
 ## Lights
 
@@ -231,8 +240,8 @@ The SDK fixture verifies decoding, seeking, and playable partial output
 after a missing frame or a size limit. Raw HTTP verifies the AVI signature,
 checksum, and range response. The native container fixture kills the API
 during sample and video recording and verifies recovery of both partial
-assets on restart. Camera rate, timing, and throughput on both robot
-generations remain unverified.
+assets on restart. The NAO6 smoke test produced a decodable partial clip. Sustained
+camera rate, timing, and throughput remain open on both robot generations.
 See [camera video recording](http-api.md#camera-video-recording).
 
 ### Native microphone acquisition
@@ -254,8 +263,9 @@ verifies the WAV header, checksum and byte ranges, and the native fixture
 recovers a playable partial WAV after killing the API process.
 See [microphone recording](http-api.md#microphone-recording).
 
-Robot testing needs to verify callback reachability from the default Docker
-deployment, sample timing, and native teardown on NAOqi 2.1 and 2.8.
+Robot testing needs to resolve the NAO6 callback lookup failure in the default
+Docker deployment and verify sample timing and native teardown on both firmware
+generations.
 See the [NAOqi remote microphone example](https://doc.aldebaran.com/2-5/dev/python/examples/audio/audio_soundprocessing.html).
 
 ### WAV audio upload
@@ -281,8 +291,9 @@ that setting nor flushes the shared mixer. Playback shares speech ownership
 and listener suppression. Unknown output stops keep that ownership fenced.
 
 The pinned SDK fixture exercises scoped cancellation and PCM submission
-alongside blocked command workers. Physical sound, duration, and audible
-stop timing are still open on NAOqi 2.1 and 2.8.
+alongside blocked command workers. An operator heard both test tones on
+NAOqi 2.8. Playback duration, audible stop timing and NAOqi 2.1 speaker output
+remain open.
 See [audio playback](http-api.md#audio-playback).
 
 ### NAOmark observation
