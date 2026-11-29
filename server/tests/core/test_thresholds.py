@@ -212,13 +212,15 @@ async def test_invalid_rules_are_rejected_before_subscription_admission(rig, bod
 
 
 async def test_async_stream_delivers_crossing_and_sync_client_exposes_rule(socket_rig):
-    async with socket_rig() as (url, core, backend):
+    now = [100.0]
+    async with socket_rig(clock=lambda: now[0]) as (url, core, backend):
         await pause_samples(backend)
         await sample(core, backend, charge=75)
         async with AsyncNao(url) as nao, await nao.events.subscribe(thresholds=[BATTERY]) as sub:
             async with asyncio.timeout(2):
                 assert (await anext(sub)).type == "stream.ready"
                 assert (await anext(sub)).type == "state.sample"
+                now[0] += 0.1
                 await sample(core, backend, charge=29)
                 event = await anext(sub)
             assert event.type == EVENT
