@@ -2,19 +2,45 @@ import asyncio
 import json
 import logging
 import os
+import re
+import stat
 import sys
 import tempfile
 import time
 import uuid
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
 from .backend import EventSink
+from .camera_frames import CAMERA_SIZES
 from .config import Settings
 from .errors import BackendUnknown, BridgeError
 
 LOG = logging.getLogger(__name__)
 MAX_FRAME = 16384
+MAX_EVENT_FRAME = 65536
+AGENT_STOP_GRACE_SECONDS = 1.5
+
+
+def read_camera_slot(path: Path, operation_id: str, size: int) -> bytes:
+    try:
+        with open(
+            path,
+            "rb",
+            opener=lambda name, flags: os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK),
+        ) as source:
+            info = os.fstat(source.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size != 32 + size:
+                raise ValueError("Unexpected camera slot size")
+            value = source.read(32 + size + 1)
+            if len(value) != 32 + size or value[:32] != operation_id.encode("ascii"):
+                raise ValueError("Camera slot did not belong to this capture")
+            return value[32:]
+    except (OSError, ValueError) as exc:
+        raise BridgeError(
+            "capture_transfer_failed", "Private camera frame unavailable", 503
+        ) from exc
 
 
 class AgentBackend:
@@ -42,9 +68,11 @@ class AgentBackend:
         os.chmod(self.root.name, 0o700)
         self.supervisor = asyncio.create_task(self._supervise())
 
-    async def _read(self, reader: asyncio.StreamReader) -> dict[str, Any]:
+    async def _read(
+        self, reader: asyncio.StreamReader, *, max_frame: int = MAX_FRAME
+    ) -> dict[str, Any]:
         raw = await reader.readline()
-        if not raw or not raw.endswith(b"\n") or len(raw) > MAX_FRAME:
+        if not raw or not raw.endswith(b"\n") or len(raw) > max_frame:
             raise BackendUnknown("Agent frame ended or exceeded its bound")
         from .contract import parse_json
 
@@ -68,6 +96,8 @@ class AgentBackend:
     async def _spawn(self) -> None:
         assert self.root is not None
         for path in Path(self.root.name).glob("*.sock"):
+            path.unlink()
+        for path in Path(self.root.name).glob("camera-*.rgb*"):
             path.unlink()
         env = {
             key: value
@@ -97,8 +127,9 @@ class AgentBackend:
         assert self.root is not None
         readers = {}
         for lane in ("priority", "command", "controls", "events"):
+            max_frame = MAX_EVENT_FRAME if lane == "events" else MAX_FRAME
             reader, writer = await asyncio.open_unix_connection(
-                str(Path(self.root.name) / (lane + ".sock")), limit=MAX_FRAME
+                str(Path(self.root.name) / (lane + ".sock")), limit=max_frame
             )
             self.writers[lane] = writer
             message = {"version": 1, "action": "hello", "api": self.api_instance, "lane": lane}
@@ -171,14 +202,18 @@ class AgentBackend:
                         "agent_instance_id": self.instance,
                     },
                 )
-            # Kill an unresponsive agent after losing its lanes. Native outcomes remain unknown.
-            if self.process and self.process.returncode is None:
-                self.process.terminate()
+            process = self.process
+            if process and process.returncode is None and readers:
+                # Give priority EOF and the agent's native stop deadline time to run.
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(process.wait(), AGENT_STOP_GRACE_SECONDS)
+            if process and process.returncode is None:
+                process.terminate()
                 try:
-                    await asyncio.wait_for(self.process.wait(), 2)
+                    await asyncio.wait_for(process.wait(), 2)
                 except TimeoutError:
-                    self.process.kill()
-                    await self.process.wait()
+                    process.kill()
+                    await process.wait()
             await asyncio.sleep(delay)
             delay = min(2.0, delay * 2)
 
@@ -208,7 +243,7 @@ class AgentBackend:
 
     async def _observations(self, reader: asyncio.StreamReader) -> None:
         while True:
-            event = await self._read(reader)
+            event = await self._read(reader, max_frame=MAX_EVENT_FRAME)
             if event.get("agent") != self.instance:
                 raise BackendUnknown("Observation instance mismatch")
             if self.sink:
@@ -298,6 +333,38 @@ class AgentBackend:
     async def configure_recognition(self, payload: dict[str, Any]) -> dict[str, Any]:
         return await self._rpc("command", "recognition", payload, timeout=8)
 
+    async def configure_sonar(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._rpc("command", "sonar", payload, timeout=3)
+
+    async def configure_faces(self, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._rpc("command", "faces", payload, timeout=5)
+
+    async def capture_image(
+        self, operation_id: str, session_id: str, payload: dict[str, Any]
+    ) -> tuple[dict[str, Any], bytes]:
+        instance, epoch = self.instance, self.epoch
+        if self.root is None or instance is None or re.fullmatch(r"[0-9a-f]{32}", instance) is None:
+            raise BackendUnknown("Agent generation is unavailable")
+        result = await self._rpc("command", "camera_capture", payload, session_id, operation_id, 5)
+        if result.get("cancelled"):
+            return result, b""
+        width, height = CAMERA_SIZES[payload["resolution"]]
+        if (
+            result.get("camera") != payload["camera"]
+            or result.get("pixel_format") != "rgb8"
+            or (result.get("width"), result.get("height")) != (width, height)
+        ):
+            raise BridgeError("invalid_camera_frame", "Agent returned an unexpected image", 503)
+        value = await asyncio.to_thread(
+            read_camera_slot,
+            Path(self.root.name) / f"camera-{instance}.rgb",
+            operation_id,
+            width * height * 3,
+        )
+        if (instance, epoch) != (self.instance, self.epoch) or not self.connected.is_set():
+            raise BackendUnknown("Agent generation changed during image transfer")
+        return result, value
+
     async def release_joint_controls(self, session_id: str) -> dict[str, Any]:
         return await self._rpc("priority", "release_controls", {}, session_id)
 
@@ -306,10 +373,29 @@ class AgentBackend:
             "controls", "control_status", {"operation_id": operation_id}, session_id
         )
 
+    async def velocity_setpoint(self, session_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        return await self._rpc("controls", "velocity_setpoint", payload, session_id)
+
+    async def velocity_control_status(self, session_id: str, operation_id: str) -> dict[str, Any]:
+        return await self._rpc(
+            "controls", "velocity_status", {"operation_id": operation_id}, session_id
+        )
+
+    async def release_velocity_controls(self, session_id: str) -> dict[str, Any]:
+        return await self._rpc("priority", "release_velocity_controls", {}, session_id)
+
     async def stop(
-        self, operation_id: str | None = None, session_id: str | None = None
+        self,
+        operation_id: str | None = None,
+        session_id: str | None = None,
+        *,
+        motion_scope: str | None = None,
+        operation_ids: list[str] | None = None,
     ) -> dict[str, Any]:
-        return await self._rpc("priority", "stop", {"operation_id": operation_id}, session_id)
+        payload: dict[str, Any] = {"operation_id": operation_id}
+        if motion_scope is not None:
+            payload.update(motion_scope=motion_scope, operation_ids=operation_ids or [])
+        return await self._rpc("priority", "stop", payload, session_id)
 
     async def fence(self, session_id: str) -> bool:
         return (await self._rpc("priority", "fence", {}, session_id)).get("fenced", False)
