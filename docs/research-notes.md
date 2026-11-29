@@ -73,6 +73,13 @@ The bridge does not expose safety-reflex toggles. Discovery, read-back, partial
 failure and session-fencing behavior are covered by software/native fixtures;
 physical transition effects on both supported firmware generations remain open.
 
+On NAO6/NAOqi 2.8.7.4, disabling Autonomous Life left the robot in a relaxed
+crouch and fresh state confirmed `life_state: disabled`. The API still reported
+`unknown` and quarantined motion. The operator verified the robot was stationary
+before the test bridge was restarted. The native transition acknowledgement
+and read-back need investigation with both firmware versions.
+[Supervised NAO6 smoke test](hardware-results-nao6-2026-11-29.md)
+
 ## FluentNao upstream
 
 Inspected [Don Najd's repository](https://github.com/dnajd/FluentNao) at commit [`55899a65ec8003c367d32387f2b7b12fdab83f3e`](https://github.com/dnajd/FluentNao/tree/55899a65ec8003c367d32387f2b7b12fdab83f3e), dated 8 April 2026. The temporary research clone is not an implementation dependency.
@@ -261,6 +268,14 @@ owned sensor observers that share this native subscription. Reads and recordings
 do not activate it; source lifecycle and per-reading quality remain separate from
 acquisition freshness. These are software guarantees; physical readiness, range
 interpretation and source transforms remain acceptance work.
+
+After a connection change with a live sonar or face observer, the bridge retains
+unknown producer ownership. The previously owned native subscription may still
+be running after the connection or agent is lost. New observers remain blocked
+until the original session is explicitly recovered. Verify whether the new
+generation can reclaim the bridge's own subscription without touching another
+client's subscription on both firmware versions before changing that behavior.
+[Explicit recovery procedure](http-api.md#priority-stop-and-explicit-recovery)
 
 ## Finite walking and odometry adapter
 

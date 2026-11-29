@@ -100,6 +100,8 @@ class Observation:
             return "Obstacle within the stop threshold"
         if self.pose is None or time.monotonic() >= self.fresh_until:
             return "Odometry or sensor observations are stale"
+        if self.grounded is None:
+            return "Foot contact state unavailable"
         if any(pressed is None for pressed in self.bumpers):
             return "Foot bumper state unavailable"
         if not all(range_.usable for range_ in self.ranges):

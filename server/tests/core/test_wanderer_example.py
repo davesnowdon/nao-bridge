@@ -89,7 +89,9 @@ async def test_finite_steps_update_map_and_capture_checked_assets(wanderer_rig):
         assert abs(metadata["pose_offset_ms"]) <= 250
 
 
-@pytest.mark.parametrize("hazard", ["bumper", "obstacle", "stale", "face", "operator"])
+@pytest.mark.parametrize(
+    "hazard", ["bumper", "obstacle", "stale", "foot_contact_missing", "face", "operator"]
+)
 async def test_drive_hazards_cancel_owned_move_and_do_not_resume(wanderer_rig, hazard):
     async with wanderer_rig(faces=hazard == "face", duration=2) as (
         app,
@@ -102,7 +104,7 @@ async def test_drive_hazards_cancel_owned_move_and_do_not_resume(wanderer_rig, h
         await until(lambda: moves(backend))
         if hazard == "bumper":
             await backend.touch_changed("bumper.left", True)
-        elif hazard in {"obstacle", "stale"}:
+        elif hazard in {"obstacle", "stale", "foot_contact_missing"}:
             forward = backend.sink
             assert forward is not None
 
@@ -110,6 +112,8 @@ async def test_drive_hazards_cancel_owned_move_and_do_not_resume(wanderer_rig, h
                 if kind == "sample":
                     if hazard == "stale":
                         data["groups"].pop("sensors")
+                    elif hazard == "foot_contact_missing":
+                        data["groups"]["sensors"]["readings"].pop("foot.contact")
                     else:
                         data["groups"]["sensors"]["readings"]["sonar.left"] = {
                             "value": 0.2,
@@ -129,7 +133,7 @@ async def test_drive_hazards_cancel_owned_move_and_do_not_resume(wanderer_rig, h
         assert not core.resources
         await asyncio.sleep(0.25)
         assert len(moves(backend)) == 1
-        if hazard in {"bumper", "obstacle", "stale"}:
+        if hazard in {"bumper", "obstacle", "stale", "foot_contact_missing"}:
             with pytest.raises(ValueError):
                 app.start("forward")
         if hazard == "face":
