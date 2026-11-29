@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import uuid
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ from .errors import BackendUnknown, BridgeError
 
 LOG = logging.getLogger(__name__)
 MAX_FRAME = 16384
+AGENT_STOP_GRACE_SECONDS = 1.5
 
 
 def read_camera_slot(path: Path, operation_id: str, size: int) -> bytes:
@@ -196,14 +198,18 @@ class AgentBackend:
                         "agent_instance_id": self.instance,
                     },
                 )
-            # Kill an unresponsive agent after losing its lanes. Native outcomes remain unknown.
-            if self.process and self.process.returncode is None:
-                self.process.terminate()
+            process = self.process
+            if process and process.returncode is None and readers:
+                # Give priority EOF and the agent's native stop deadline time to run.
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(process.wait(), AGENT_STOP_GRACE_SECONDS)
+            if process and process.returncode is None:
+                process.terminate()
                 try:
-                    await asyncio.wait_for(self.process.wait(), 2)
+                    await asyncio.wait_for(process.wait(), 2)
                 except TimeoutError:
-                    self.process.kill()
-                    await self.process.wait()
+                    process.kill()
+                    await process.wait()
             await asyncio.sleep(delay)
             delay = min(2.0, delay * 2)
 

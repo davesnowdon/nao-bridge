@@ -1,23 +1,22 @@
 # Increment 3 implementation
 
-Increment 2 software is in PR #37, including the planned Recorder UI example.
-Both its main checks and native-container CI passed at `1e8cf5d`.
-The remaining physical gates in [increment-2-status.md](increment-2-status.md)
-are unchanged. This document tracks further robot-free work against the full
-[increment 3 plan](delivery-plan.md#increment-3-wanderer-foundation).
+Increment 2, including the Recorder example, merged into `rewrite` in PR #37.
+This document tracks the [increment 3 plan](delivery-plan.md#increment-3-wanderer-foundation).
+The [NAO6 smoke results](hardware-results-nao6-2026-11-29.md) apply to PR #38 at
+`7dd4afb` with the discovery fix from PR #40 at `6d2ccaf`.
 
 | Deliverable | Software status | Physical acceptance |
 | --- | --- | --- |
-| Hand/foot bumper state and events | Delivered in increment 2 | Integrated API verification pending |
+| Hand/foot bumper state and events | Delivered in increment 2 | Both hands and both bumpers passed through fresh state and two SSE streams on NAO6 |
 | Passive inertial, foot load/contact and joint temperature observations | Adapter, shared state/catalog, schemas, SDK metadata and raw HTTP/native-container verification implemented | Both firmware generations pending |
-| Demand-managed sonar, warm-up and stale/invalid handling | Native adapter, dedicated agent lane, HTTP lifecycle, shared sampling, sync/async SDK and conformance implemented | Pending |
-| Finite displacement/turn, speed mapping, priority stop | Native IPC, HTTP move operation, cancellation, locomotion/all-motion priority stop and both SDKs implemented | Pending |
-| Odometry, origin changes and observation frames | Planar adapter, shared motion state, schemas, raw HTTP and typed SDK observations implemented | Pending |
+| Demand-managed sonar, warm-up and stale/invalid handling | Native adapter, dedicated agent lane, HTTP lifecycle, shared sampling, sync/async SDK and conformance implemented | Both NAO6 ranges responded to a stationary obstacle and its removal |
+| Finite displacement/turn, speed mapping, priority stop | Native IPC, HTTP move operation, cancellation, locomotion/all-motion priority stop and both SDKs implemented | NAO6 forward displacement and priority locomotion stop observed. Turning and fault recovery remain open |
+| Odometry, origin changes and observation frames | Planar adapter, shared motion state, schemas, raw HTTP and typed SDK observations implemented | NAO6 reported valid before/after poses and a matching camera pose |
 | Threshold/hysteresis observations | Shared battery and sonar feed, per-subscription hysteresis, SSE schema and both SDKs implemented | Live source behavior pending |
-| Camera discovery and still capture | Native adapter, bounded RGB transfer, PNG assets, HTTP and both Python SDKs implemented | Both firmware generations pending |
+| Camera discovery and still capture | Native adapter, bounded RGB transfer, PNG assets, HTTP and both Python SDKs implemented | NAO6 top-camera still, checksum and odometry metadata passed |
 | Managed face observation | Owned native source, shared HTTP lifecycle, SSE and both Python SDKs implemented | Both firmware generations pending |
 | Owned velocity controls, independent expiry and controlled stop | Agent, private IPC, HTTP lifecycle, raw conformance and both Python SDKs implemented | Native hardware remains gated pending measured stop and expiry |
-| Public-API Wanderer reference application | Terminal app with bounded steps, local map/path, stop handling, reconnect and timestamped photos | Physical movement, sonar and camera acceptance pending |
+| Public-API Wanderer reference application | Terminal app with bounded steps, local map/path, stop handling, reconnect and timestamped photos | NAO6 sonar and still photo exercised in Wanderer. The physical walking check used the public SDK directly |
 
 The passive adapter discovers native memory keys once per connection, then adds
 only available keys to the existing shared sensor batch. Missing keys and invalid
@@ -70,9 +69,9 @@ move is pending. Contract 1.4.0 connects the adapters to the production driver,
 owned operations, shared motion state and both Python SDKs. See the
 [research notes](research-notes.md#finite-walking-and-odometry-adapter) for limits.
 
-Increment 3 is draft [PR #38](https://github.com/davesnowdon/nao-bridge/pull/38),
-stacked on #37. CI accepts PRs targeting feature branches so the stack receives
-the same checks before retargeting to main.
+[PR #38](https://github.com/davesnowdon/nao-bridge/pull/38) targets `rewrite`.
+[PR #40](https://github.com/davesnowdon/nao-bridge/pull/40) supplies the discovery
+fix that the NAO6 smoke tests used.
 
 Contract 1.5.0 adds scoped priority stop. A session can stop locomotion or all
 motion owned by any session. Speech and observation activities continue.
@@ -153,7 +152,7 @@ monitor client and deliberate resumption after reconnect.
 
 | Fixture outcome | Wanderer behavior |
 | --- | --- |
-| Bumper press, nearby obstacle, detected face, stale observation or operator stop | Cancel the current move and disarm repeat mode. |
+| Bumper press, nearby obstacle, missing or false foot contact, detected face, stale observation or operator stop | Cancel the current move and disarm repeat mode. |
 | Lost move acknowledgement or unconfirmed stop | Display the uncertainty and require acknowledgement with a fresh idle observation before accepting another drive command. The server retains ownership and recovery authority. |
 | Stream reset or connection generation change | Stop driving and rebuild observation. Discard the previous map when the pose origin changes. |
 | Sonar remains quarantined after a connection change | Resume passive observations. Wait for explicit bridge recovery and an observer reconnect before accepting another drive command. |
@@ -165,7 +164,8 @@ and stale observations and a new odometry origin after agent loss and recovery.
 Expected results and client decisions are in the
 [portable scenarios](../contracts/fixtures/scenarios.json).
 
-The physical exit gate remains open for NAO6 and NAOv5, including stop distance
-and latency, sonar and bumper behavior while moving, odometry, camera/face
-concurrency and source cleanup. Velocity operation stays disabled on physical
-hardware.
+The physical exit gate remains open for NAO6 and NAOv5, including repeated
+stop measurements, sonar and bumper behavior while moving, odometry origin
+changes, camera/face concurrency and source cleanup. Revisit producer recovery
+after reconnect once native unsubscribe and ownership can be verified. Velocity
+operation stays disabled on physical hardware.
