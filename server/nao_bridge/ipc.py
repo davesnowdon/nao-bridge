@@ -18,6 +18,7 @@ from .errors import BackendUnknown, BridgeError
 
 LOG = logging.getLogger(__name__)
 MAX_FRAME = 16384
+MAX_EVENT_FRAME = 65536
 
 
 def read_camera_slot(path: Path, operation_id: str, size: int) -> bytes:
@@ -65,9 +66,11 @@ class AgentBackend:
         os.chmod(self.root.name, 0o700)
         self.supervisor = asyncio.create_task(self._supervise())
 
-    async def _read(self, reader: asyncio.StreamReader) -> dict[str, Any]:
+    async def _read(
+        self, reader: asyncio.StreamReader, *, max_frame: int = MAX_FRAME
+    ) -> dict[str, Any]:
         raw = await reader.readline()
-        if not raw or not raw.endswith(b"\n") or len(raw) > MAX_FRAME:
+        if not raw or not raw.endswith(b"\n") or len(raw) > max_frame:
             raise BackendUnknown("Agent frame ended or exceeded its bound")
         from .contract import parse_json
 
@@ -122,8 +125,9 @@ class AgentBackend:
         assert self.root is not None
         readers = {}
         for lane in ("priority", "command", "controls", "events"):
+            max_frame = MAX_EVENT_FRAME if lane == "events" else MAX_FRAME
             reader, writer = await asyncio.open_unix_connection(
-                str(Path(self.root.name) / (lane + ".sock")), limit=MAX_FRAME
+                str(Path(self.root.name) / (lane + ".sock")), limit=max_frame
             )
             self.writers[lane] = writer
             message = {"version": 1, "action": "hello", "api": self.api_instance, "lane": lane}
@@ -233,7 +237,7 @@ class AgentBackend:
 
     async def _observations(self, reader: asyncio.StreamReader) -> None:
         while True:
-            event = await self._read(reader)
+            event = await self._read(reader, max_frame=MAX_EVENT_FRAME)
             if event.get("agent") != self.instance:
                 raise BackendUnknown("Observation instance mismatch")
             if self.sink:

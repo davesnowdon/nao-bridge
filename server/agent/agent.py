@@ -25,7 +25,7 @@ from sonar import valid_configuration as valid_sonar
 from camera import CameraError, CameraUnknown, handoff, valid_capture, valid_capture_id
 from faces import valid_configuration as valid_faces
 from velocity import VelocityControls
-from wire import VERSION, encode, frames, monotonic
+from wire import MAX_EVENT_FRAME, MAX_FRAME, VERSION, encode, frames, monotonic
 
 PRODUCERS = {"recognition": valid_configuration, "sonar": valid_sonar, "faces": valid_faces}
 COMMANDS = dict(PRODUCERS, trajectory=valid_trajectory, motion_action=valid_motion_action,
@@ -551,14 +551,14 @@ class Agent(object):
                 self.driver.close()
                 time.sleep(1)
 
-    def write_replies(self, conn, replies, closed):
+    def write_replies(self, conn, replies, closed, max_frame):
         while not closed.is_set():
             try:
                 message = replies.get(timeout=0.1)
             except queue.Empty:
                 continue
             try:
-                conn.sendall(encode(message))
+                conn.sendall(encode(message, max_frame))
             except Exception:
                 closed.set()
                 try:
@@ -567,6 +567,8 @@ class Agent(object):
                     pass
 
     def serve(self, lane):
+        # The event lane carries the robot's entire discovery catalog.
+        max_frame = MAX_EVENT_FRAME if lane == "events" else MAX_FRAME
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         listener.bind(os.path.join(self.root, lane + ".sock"))
         os.chmod(os.path.join(self.root, lane + ".sock"), 0o600)
@@ -576,7 +578,7 @@ class Agent(object):
             conn.settimeout(0.2)
             replies = queue.Queue(32)
             closed = threading.Event()
-            background(self.write_replies, conn, replies, closed)
+            background(self.write_replies, conn, replies, closed, max_frame)
             owner = None
             try:
                 incoming = frames(conn, idle_timeout=3 if lane == "priority" else None)

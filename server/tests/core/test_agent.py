@@ -1,13 +1,64 @@
+import asyncio
 import importlib.util
+import json
 import queue
 import sys
 import threading
 import types
 from pathlib import Path
+from textwrap import dedent
 
 import pytest
+from nao_bridge.config import Settings
+from nao_bridge.ipc import AgentBackend
 
 AGENT = Path(__file__).resolve().parents[2] / "agent"
+
+
+async def test_native_discovery_supports_full_sized_robot_catalog(tmp_path):
+    discovery = {
+        "connection": "connected",
+        "locomotion": {"available": True},
+        "sensor_catalog": [
+            {"id": f"sensor.{index}", "source": "ALMemory", "description": "x" * 290}
+            for index in range(60)
+        ],
+    }
+    assert 16 * 1024 < len(json.dumps(discovery)) < 64 * 1024
+    bootstrap = tmp_path / "agent_bootstrap.py"
+    bootstrap.write_text(
+        dedent(f"""\
+            import sys
+            import threading
+            import types
+
+            sys.path.insert(0, {str(AGENT)!r})
+            sys.modules['qi'] = types.ModuleType('qi')
+            import agent
+
+            agent.FixtureDriver = lambda *args: types.SimpleNamespace()
+            fixture = agent.Agent()
+            fixture.description = {discovery!r}
+            for lane in ('priority', 'command', 'controls', 'events'):
+                agent.background(fixture.serve, lane)
+            threading.Event().wait()
+            """)
+    )
+    backend = AgentBackend(
+        Settings(backend="native-fixture", agent_python=sys.executable, agent_script=bootstrap)
+    )
+    received = asyncio.get_running_loop().create_future()
+
+    async def sink(kind, data):
+        if kind == "connection" and data["connection"] == "connected" and not received.done():
+            received.set_result(data)
+
+    await backend.start(sink)
+    try:
+        actual = await asyncio.wait_for(received, 3)
+        assert actual == {**discovery, "agent_instance_id": backend.instance}
+    finally:
+        await backend.close()
 
 
 @pytest.fixture
