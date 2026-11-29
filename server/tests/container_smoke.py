@@ -516,6 +516,14 @@ async def check_native_controls():
             while state.get("connection", {}).get("connection") != "connected":
                 await asyncio.sleep(0.05)
         info = state["connection"]
+        envelope = {
+            "agent": info["agent_instance_id"],
+            "type": "connection",
+            "data": {key: value for key, value in info.items() if key != "agent_instance_id"},
+        }
+        discovery_bytes = len(json.dumps(envelope, separators=(",", ":")).encode("utf-8")) + 1
+        assert 16 * 1024 < discovery_bytes <= 64 * 1024, discovery_bytes
+        print(f"Native discovery: {discovery_bytes}-byte catalog over the event lane", flush=True)
         assert info["joint_controls"]["available"]
         assert (await backend.stop(operation_id="pre-cancel"))["confirmed_ids"] == ["pre-cancel"]
         try:
