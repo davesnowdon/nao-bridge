@@ -183,7 +183,13 @@ class Recordings:
             source = {"kind": "camera", **camera, "format": "mjpeg-avi"}
         elif microphone:
             if not self.microphone_available():
-                raise BridgeError("unsupported", "Microphone recording is unavailable", 422)
+                reason = self.core.info.get("microphone_reason")
+                raise BridgeError(
+                    "unsupported",
+                    "Microphone recording is unavailable",
+                    422,
+                    details={"reason": reason} if reason else None,
+                )
             if self.microphone_feed and self.microphone_feed.generation == self.core.generation:
                 raise BridgeError("resource_busy", "Microphone is in use or stopping", 409)
             source = {

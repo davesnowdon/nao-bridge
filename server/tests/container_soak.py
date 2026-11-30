@@ -367,7 +367,8 @@ def workload(probe, api, seconds):
     assert report["command_admission"]["p95_ms"] < 250, report
     for role, peak in report["process_peak"].items():
         initial = report["process_baseline"][role]
-        assert peak["rss_kib"] - initial["rss_kib"] < 128 * 1024, report
+        limit_kib = (48 if role == "agent" else 128) * 1024
+        assert peak["rss_kib"] - initial["rss_kib"] < limit_kib, report
         assert peak["threads"] - initial["threads"] < 32, report
     return report
 

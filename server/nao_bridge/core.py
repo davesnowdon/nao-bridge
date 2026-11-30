@@ -482,6 +482,9 @@ class Core:
                 else "not_implemented",
             }
 
+        microphone = feature(self.recordings.microphone_available())
+        if available and microphone["status"] == "unavailable":
+            microphone["reason"] = self.info.get("microphone_reason", microphone["reason"])
         return {
             "contract_version": VERSION,
             "connection_generation": self.generation,
@@ -564,7 +567,7 @@ class Core:
                 "lights.transitions": feature(available and bool(self.info.get("lights"))),
                 "recordings": feature(available and self.recordings.available()),
                 "recordings.camera": feature(self.recordings.video_available()),
-                "recordings.microphone": feature(self.recordings.microphone_available()),
+                "recordings.microphone": microphone,
                 "assets": feature(self.recordings.store is not None),
                 "assets.audio_upload": feature(self.recordings.available()),
                 "audio.playback": feature(

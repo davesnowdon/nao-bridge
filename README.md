@@ -29,13 +29,15 @@ Managed vision observers also support NAOmark landmarks and people detections
 when the native extractors are available.
 Managed previews stream live JPEG frames over HTTP, and matching previews and
 stills share camera acquisition with bounded MJPEG AVI recordings. The bridge
-also records the front microphone to WAV when the robot exposes its audio device
-and plays retained PCM WAV uploads or recordings through the robot speaker.
+plays retained PCM WAV files through the robot speaker. Microphone capture works
+against the software fixtures and remains gated on robots pending callback
+verification.
 The [Wanderer reference app](examples/wanderer/README.md) demonstrates short
 finite moves, live stop handling, a local occupancy map and pose-associated stills.
 Velocity leases are available in software fixtures. Hardware velocity remains
-disabled pending measured stop and expiry tests. Physical walking, stopping,
-camera and sensor acceptance remain pending.
+disabled pending measured stop and expiry tests. The NAO6 smoke test verified
+finite walking, priority stop, live sonar and a still with odometry. See the
+[remaining hardware checks](docs/release-readiness.md).
 
 [Increment-4 work](docs/increment-4-status.md) starts with RGB and monochrome
 light groups, session-owned fades, and actuator read-back via shared state and SSE.

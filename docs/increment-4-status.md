@@ -263,9 +263,10 @@ verifies the WAV header, checksum and byte ranges, and the native fixture
 recovers a playable partial WAV after killing the API process.
 See [microphone recording](http-api.md#microphone-recording).
 
+Physical capture stays gated with `hardware_microphone_callbacks_unverified`.
 Robot testing needs to resolve the NAO6 callback lookup failure in the default
 Docker deployment and verify sample timing and native teardown on both firmware
-generations.
+generations. Discovery of the audio device still supplies the speaker capability.
 See the [NAOqi remote microphone example](https://doc.aldebaran.com/2-5/dev/python/examples/audio/audio_soundprocessing.html).
 
 ### WAV audio upload
@@ -354,7 +355,8 @@ Wanderer can inspect and explicitly apply the same profile while idle. It saves
 a verified camera clip alongside its still-image workflow when recording is
 available. Both examples use the public Python SDK for all bridge calls. The
 integration tests exercise these paths through a fake bridge over HTTP/SSE.
-Recording quality, profile effects and audible playback remain hardware checks.
+The NAO6 smoke test confirmed audible playback. Recording quality, physical
+profile effects and NAOv5 playback remain open.
 
 ### Client contract archive
 
@@ -366,6 +368,11 @@ completed 33 checks against the fake backend from an extracted archive.
 See the [contract bundle](../contracts/README.md).
 
 ### Coverage and release preparation
+
+The merged candidate at `1c0b91b` passed `make check` with 707 server and
+integration tests and 47 Python client tests. The review adds regressions for
+late light-fade settlement, a walking step that finished before a locomotion
+stop, and microphone admission while callbacks are unverified.
 
 Contract 1.25.0 adds the `point` gesture for either arm. It uses the same
 guarded trajectory and ownership path as wave. Local tests cover mirroring,
@@ -424,5 +431,20 @@ detached while the live viewer and preview stayed active.
 | Scoped stop completion p95 | 110.10 ms | 117.62 ms |
 
 The repeat's agent RSS high-water mark rose 1,280 KiB over approximately the
-last ten minutes. These measurements cover the local SDK fixture. Physical
+last ten minutes. The mixed-workload guard now caps agent peak growth at 48 MiB
+above baseline. The original 63,500 KiB rise exceeds that limit, and the repeat's
+33,296 KiB rise leaves about 15 MiB of headroom. Measure repeated starts of face,
+landmark and people observation separately before attributing residual growth to
+their subscriber lookups. These measurements cover the local SDK fixture. Physical
 stop time, media timing and measured hold remain hardware checks.
+
+## Stop checks before enabling gated hardware
+
+- Head tracking needs an in-flight priority-stop check. The native worker
+  observes the stop flag and calls `stopTracker` on teardown. Measure when stop
+  reaches the tracker and when head movement actually ceases.
+- Operation and session stops for installed behaviors request `stopBehavior`.
+  Verify that both the selected behavior and the motion it started have stopped.
+- If `runBehavior` returns while the behavior remains active, the bridge reports
+  an unknown outcome. Verify how to stop and reconcile that native path safely
+  before enabling behavior execution on either firmware generation.

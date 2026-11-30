@@ -319,7 +319,6 @@ class Run:
     managed: set[str]
     reason: str | None = None
     failure_path: tuple[int, ...] | None = None
-    stop_uncertain: bool = False
 
 
 class Sequences:
@@ -390,7 +389,9 @@ class Sequences:
             matched = [
                 child
                 for child in children
-                if scope is None or self.core.motion_stop_matches(scope, child.public["kind"])
+                if scope is None
+                or not child.released
+                and self.core.motion_stop_matches(scope, child.public["kind"])
             ]
             if not matched:
                 continue
@@ -452,12 +453,12 @@ class Sequences:
         ]
         async with asyncio.TaskGroup() as group:
             for child in targets:
-                group.create_task(self.cancel_child(run, child))
+                group.create_task(self.cancel_child(child))
 
-    async def cancel_child(self, run: Run, child: Operation) -> None:
+    async def cancel_child(self, child: Operation) -> None:
         await self.core.cancel(child, from_sequence=True)
-        if child.cancel_task is not None and not await child.cancel_task:
-            run.stop_uncertain = True
+        if child.cancel_task is not None:
+            await child.cancel_task
 
     async def execute_node(self, run: Run, node: dict[str, Any], path: tuple[int, ...]) -> None:
         if run.abort.is_set():
@@ -498,7 +499,7 @@ class Sequences:
             self.stop(run, "child_failed")
 
     def finish(self, run: Run) -> None:
-        uncertain = run.stop_uncertain or any(not op.released for op in run.children.values())
+        uncertain = any(not op.released for op in run.children.values())
         if uncertain:
             status = "unknown"
             error = BridgeError(
@@ -532,7 +533,6 @@ class Sequences:
             run is not None
             and not run.parent.released
             and run.parent.public["status"] == "unknown"
-            and not run.stop_uncertain
             and all(child.released for child in run.children.values())
         ):
             self.finish(run)

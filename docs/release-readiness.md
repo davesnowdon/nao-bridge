@@ -12,16 +12,18 @@ contract. [Compatibility and lifecycle guide](client-contract.md)
 | Platform or robot | Observed evidence | Remaining release checks |
 | --- | --- | --- |
 | Linux amd64 | Production image and pinned Python 2 SDK run together. CI exercises HTTP, SSE and real SDK loopback callbacks, motion/media workers and restart fencing. | Repeat the native suite on the release image and keep its digest with the results. |
-| NAO6 with NAOqi 2.8 | Baseline speech, interruption, head contact SSE and recovery exercised. Native hand-back and foot observations were checked separately. | Verify the integrated contact paths, measured motion, stop and hold, media timing, and presentation on the candidate image. |
+| NAO6 with NAOqi 2.8 | Speech and interruption, integrated head/hand/foot contact events, measured joint motion and replay, finite walking and priority stop, sonar, and a still with odometry passed smoke checks. WAV playback was audible. | Verify hold, stop after IPC loss, repeated motion measurements, sustained video timing, microphone callback delivery, and the physical presentation. |
 | NAOv5 with NAOqi 2.1 | Baseline speech, interruption and head contact SSE exercised. Wi-Fi delays interrupted the remaining acceptance work. | Verify the same candidate workflows with this generation's discovered settings and services. |
 | Apple Silicon Docker Desktop | The image targets `linux/amd64`. | Emulation and native callback behavior remain deferred. |
 
 Discovery continues to report `hardware_verified: false`. Hardware joint
-setpoints, velocity, head tracking, built-in gestures, animated speech and
-installed behavior execution remain gated where physical acceptance is missing.
+setpoints, velocity, head tracking, built-in gestures, animated speech,
+installed behavior execution and microphone capture remain gated where physical
+acceptance is missing.
 Inspect each robot's capabilities for optional native services and sensor sources.
 [Baseline robot evidence](implementation-status.md) ·
 [Recorder gates](increment-2-status.md) · [Wanderer gates](increment-3-status.md) ·
+[NAO6 motion evidence](hardware-results-nao6-2026-11-29.md) ·
 [Media, expression and presentation gates](increment-4-status.md)
 
 ## Artifacts and workflows

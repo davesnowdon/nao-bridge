@@ -4,6 +4,7 @@ import wave
 from pathlib import Path
 
 import pytest
+from conftest import new_session
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "clients" / "python"))
 from nao_bridge_client import (  # noqa: E402
@@ -15,6 +16,25 @@ from nao_bridge_client import (  # noqa: E402
     RecordingFailed,
     SessionLost,
 )
+
+
+async def test_microphone_hardware_gate_explains_rejection_and_preserves_playback(rig, tmp_path):
+    async with rig(asset_directory=tmp_path) as (client, core, backend):
+        reason = "hardware_microphone_callbacks_unverified"
+        core.info.update(microphone=False, microphone_reason=reason)
+        features = (await client.get("/api/robot/capabilities")).json()["features"]
+        assert features["recordings.microphone"] == {"status": "unavailable", "reason": reason}
+        assert features["audio.playback"]["status"] == "available"
+
+        _, headers = await new_session(client)
+        refused = await client.post(
+            "/api/recordings",
+            headers=headers,
+            json={"source": {"kind": "microphone"}, "duration": 1},
+        )
+        assert refused.status_code == 422
+        assert refused.json()["error"]["details"] == {"reason": reason}
+        assert not core.operations and backend.microphone_id is None
 
 
 async def test_microphone_recording_is_exclusive_and_downloads_pcm(socket_rig, tmp_path):

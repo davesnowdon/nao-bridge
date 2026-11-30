@@ -57,6 +57,7 @@ class NativeDriver(object):
     behavior_stop_verified = False
     gestures_verified = False
     tracker_stop_verified = False
+    microphone_callbacks_verified = False
 
     def __init__(self, endpoint, observe, lock=None):
         self.endpoint = endpoint
@@ -165,9 +166,13 @@ class NativeDriver(object):
         self.description["sonar"] = self.sonar.catalog
         self.camera = VideoDevice(self.session, monotonic)
         self.description["cameras"] = self.camera.items
-        self.microphone = AudioDevice(self.session, monotonic)
-        self.description["microphone"] = self.microphone.service is not None
-        self.speaker = Speaker(self.microphone.service, monotonic)
+        audio = AudioDevice(self.session, monotonic)
+        if self.microphone_callbacks_verified and audio.service is not None:
+            self.microphone = audio
+        self.description["microphone"] = self.microphone is not None
+        if audio.service is not None and not self.microphone_callbacks_verified:
+            self.description["microphone_reason"] = "hardware_microphone_callbacks_unverified"
+        self.speaker = Speaker(audio.service, monotonic)
         self.description["speaker_sample_rate_hz"] = self.speaker.rate
         self.faces = FaceDetector(self.session, self.memory, self.observe, monotonic, self.adapter_lock)
         self.description["faces"] = self.faces.catalog
@@ -576,6 +581,7 @@ class FixtureDriver(NativeDriver):
     behavior_stop_verified = True
     gestures_verified = True
     tracker_stop_verified = True
+    microphone_callbacks_verified = True
 
     """Real SDK calls/signals against local services; never connects to robot hardware."""
 

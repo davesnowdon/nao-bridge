@@ -35,5 +35,9 @@ restore eligible autonomy changes after session cleanup. Restoring autonomous
 life can start native activity. An interruption or wait timeout closes the
 session and requests cleanup of any running sequence.
 
+If the sequence stops or a step fails before **Sit** and **Rest**, the robot can
+remain standing with stiffness enabled. Inspect the robot before issuing a
+separate sit or rest command.
+
 The [portable choreography](../../contracts/fixtures/presentation-sequence.json)
 contains the plain sequence as a hand-authored HTTP request body.

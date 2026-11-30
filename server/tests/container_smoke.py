@@ -118,7 +118,7 @@ def check_native_sampling():
     script = """
 import sys, threading
 sys.path.insert(0, '/opt/nao-bridge/agent')
-from native import FixtureDriver
+from native import FixtureDriver, NativeDriver
 from motion import FixtureMotion
 from sampling import GroupSampler
 from wire import monotonic
@@ -133,11 +133,18 @@ def delayed(self, names, measured):
             raise RuntimeError('fixture blocked past deadline')
     return original(self, names, measured)
 FixtureMotion.getAngles = delayed
+class HardwareMicrophoneGate(FixtureDriver):
+    microphone_callbacks_verified = NativeDriver.microphone_callbacks_verified
+
 seen = []
-driver = FixtureDriver(lambda *args: None)
+driver = HardwareMicrophoneGate(lambda *args: None)
 worker = None
 try:
-    driver.connect()
+    description = driver.connect()
+    assert description['microphone'] is False and driver.microphone is None
+    assert description['microphone_reason'] == 'hardware_microphone_callbacks_unverified'
+    assert description['speaker_sample_rate_hz'] == 22050
+    print('Native microphone gate: capture unavailable while speaker remains available')
     sampler = GroupSampler(lambda kind, data: seen.append(data), monotonic)
     sampler.configure(driver.sample_readers())
     blocking[0] = True

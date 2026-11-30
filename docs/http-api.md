@@ -160,8 +160,11 @@ Hardware stop timing and distance require acceptance on each robot model.
 `POST /api/motion/stop` accepts `{}` for the default `locomotion` scope,
 which includes finite moves and velocity leases. Use `{"scope":"all"}`
 to include other joint motion and joint controls.
-Both scopes can stop motion owned by another session. They leave speech,
-managed sensor sources and recordings running. The all-motion scope requests
+Both scopes can stop motion owned by another session. Independent speech,
+managed sensor sources and recordings continue. A matching pending, running,
+or unresolved motion step interrupts its sequence and cancels unfinished
+siblings. A completed motion step alone leaves the sequence running.
+The all-motion scope requests
 joint hold where a joint control requires it and preserves stiffness.
 Use `POST /api/robot/stop` to stop bridge activities across domains.
 
@@ -796,8 +799,10 @@ Cancel the parent to stop the sequence. Failure stops pending actions and
 requests cancellation of running siblings. The parent result carries the
 failing path and each child’s status. Completed actions keep their effects.
 If a stop is unconfirmed, the parent reports `unknown` and holds its
-reservation until reconciliation or explicit fenced recovery. Session
-cleanup and priority stop also stop or quarantine affected runs.
+reservation while any child remains unresolved. A late, confirmed child
+outcome can settle the parent and release its reservation. Unresolved work
+requires explicit fenced recovery. Session cleanup and priority stop also
+stop or quarantine affected runs.
 
 Python clients can build JSON with `actions`, `sequence`, `parallel` and
 `delay`, then call `sequences.validate()` and `sequences.run()`. Both clients
@@ -1141,7 +1146,10 @@ recording ownership and close rules. Both Python clients expose
 ## Microphone recording
 
 Check `recordings.microphone` in capabilities. It requires a discovered audio
-device and enabled asset storage. Create a recording through the same
+device and enabled asset storage. Physical robots currently report
+`hardware_microphone_callbacks_unverified` when the audio device is discovered.
+The fake backend and the pinned SDK fixture support capture. Speaker playback
+has a separate capability. Create an available recording through the same
 session-owned endpoint.
 
 ```json

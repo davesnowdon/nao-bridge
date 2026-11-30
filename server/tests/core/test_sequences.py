@@ -183,6 +183,65 @@ async def test_motion_stop_aborts_sequence_and_cancels_nonmotion_siblings(rig):
         assert not core.resources
 
 
+async def test_locomotion_stop_ignores_completed_walk_in_sequence(rig):
+    async with rig(duration=0.25) as (client, core, backend):
+        await core.fresh_state(["joints", "motion"], 250, 1000)
+        _, owner = await new_session(client)
+        _, peer = await new_session(client)
+        script = sequence_document(
+            sequence(
+                actions.move(x=0.1), actions.say("After the walk"), actions.say("Still queued")
+            )
+        )
+        accepted = await client.post(RUN, json=script, headers=owner)
+        assert accepted.status_code == 202, accepted.text
+        async with asyncio.timeout(2):
+            while not any(call["action"] == "speech" for call in backend.calls):
+                await asyncio.sleep(0.005)
+        stop = await client.post("/api/motion/stop", headers=peer, json={"scope": "locomotion"})
+        assert (await wait_operation(client, stop.json()["id"], peer))["status"] == "succeeded"
+        parent = await wait_operation(client, accepted.json()["id"], owner)
+        assert parent["status"] == "succeeded"
+        assert [row["status"] for row in parent["result"]["children"]] == ["succeeded"] * 3
+
+
+async def test_sequence_cancellation_releases_reservations_after_light_fade_settles(rig):
+    async with rig(duration=1) as (client, core, backend):
+        _, owner = await new_session(client)
+        _, peer = await new_session(client)
+        script = sequence_document(
+            sequence(
+                parallel(actions.say("Cancel speech"), actions.lights("eyes", brightness=0.2)),
+                actions.say("Never dispatch"),
+            )
+        )
+        accepted = await client.post(RUN, json=script, headers=owner)
+        assert accepted.status_code == 202, accepted.text
+        parent = accepted.json()
+        oid = parent["id"]
+        async with asyncio.timeout(2):
+            while len(backend.active) < 2:
+                await asyncio.sleep(0.005)
+        cancel = await client.post(f"/api/operations/{oid}/cancel", json={}, headers=owner)
+        assert cancel.status_code == 202 and cancel.json()["status"] == "cancelling"
+        fade = parent["child_operation_ids"][1]
+        async with asyncio.timeout(2):
+            while not core.operations[fade].released:
+                await asyncio.sleep(0.005)
+        assert core.operations[fade].public["status"] == "succeeded"
+        settled = await wait_operation(client, oid, owner)
+        assert settled["status"] == "cancelled"
+        assert [row["status"] for row in settled["result"]["children"]] == [
+            "cancelled",
+            "succeeded",
+            "cancelled",
+        ]
+        assert not core.resources
+        assert (
+            await client.post("/api/speech/utterances", json={"text": "Fresh"}, headers=peer)
+        ).status_code == 202
+
+
 async def test_sequence_reserves_operation_history_atomically(rig):
     async with rig(max_operations=3) as (client, core, backend):
         _, owner = await new_session(client)

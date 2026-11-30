@@ -49,6 +49,8 @@ def test_exported_contract_preserves_schema_paths_and_file_digests(tmp_path):
     with ZipFile(archive) as bundle:
         manifest = json.loads(bundle.read("manifest.json"))
         assert manifest["contract_version"] == OPENAPI["info"]["version"]
+        scenarios = json.loads(bundle.read("contracts/fixtures/scenarios.json"))
+        assert scenarios["contract_version"] == manifest["contract_version"]
         assert set(manifest["sha256"]) == set(bundle.namelist()) - {"manifest.json"}
         for name, digest in manifest["sha256"].items():
             assert hashlib.sha256(bundle.read(name)).hexdigest() == digest
