@@ -102,9 +102,9 @@ class MotionObservation(object):
             result[field] = dict(zip(self.names, values))
         return result
 
-    def sample_motion(self):
-        awake = self.call(self.motion, "robotIsWakeUp")
-        moving = self.call(self.motion, "moveIsActive")
+    def sample_motion(self, read):
+        awake = read(self.motion, "robotIsWakeUp")
+        moving = read(self.motion, "moveIsActive")
         if not isinstance(awake, bool) or not isinstance(moving, bool):
             raise ValueError("Invalid native motion state")
         return {"awake": awake, "locomotion_active": moving}
@@ -116,8 +116,8 @@ class PostureObservation(object):
         self.posture = session.service("ALRobotPosture", _async=True).value(1000)
         self.names = call(self.posture, "getPostureList")
 
-    def sample(self):
-        name = self.call(self.posture, "getPosture")
+    def sample(self, read=None):
+        name = (read or self.call)(self.posture, "getPosture")
         return name if name in self.names else None
 
 

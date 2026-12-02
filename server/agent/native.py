@@ -230,6 +230,51 @@ class NativeDriver(object):
                 value["_sonar"] = sonar.snapshot()
         return value
 
+    def sample_motion_state(self, motion, posture, odometry):
+        requests = [(motion.motion, "robotIsWakeUp", ()), (motion.motion, "moveIsActive", ())]
+        if odometry:
+            requests.extend([(odometry.motion, "getRobotPosition", (True,)),
+                             (odometry.motion, "getRobotVelocity", ())])
+        if posture:
+            requests.append((posture.posture, "getPosture", ()))
+        futures, errors = {}, {}
+        deadline = monotonic() + 1.0
+        for service, method, args in requests:
+            key = (id(service), method, args)
+            try:
+                futures[key] = getattr(service, method)(*args, **{"_async": True})
+            except Exception as error:
+                errors[key] = error
+
+        def read(service, method, *args):
+            key = (id(service), method, args)
+            if key in errors:
+                raise errors[key]
+            future = futures[key]
+            remaining_ms = int((deadline - monotonic()) * 1000)
+            if remaining_ms <= 0 and not future.isFinished():
+                raise RuntimeError("Native motion sample timed out")
+            return future.value(max(1, remaining_ms))
+
+        try:
+            value = motion.sample_motion(read)
+            value["posture"] = None
+            if posture:
+                try:
+                    value["posture"] = posture.sample(read)
+                except Exception:
+                    pass
+            if odometry:
+                value["odometry"] = odometry.sample(read)
+            return value
+        finally:
+            for future in futures.values():
+                if not future.isFinished():
+                    try:
+                        future.cancel()
+                    except RuntimeError:
+                        pass
+
     def sample_readers(self):
         # Capture this connection's adapters, never mutable driver fields inside a read.
         memory, motion, posture, autonomy = self.memory, self.motion, self.posture, self.autonomy
@@ -241,16 +286,9 @@ class NativeDriver(object):
         def unavailable():
             raise ValueError("native_service_unavailable")
 
-        def motion_state():
-            value = motion.sample_motion()
-            value["posture"] = posture.sample() if posture else None
-            if odometry:
-                value["odometry"] = odometry.sample()
-            return value
-
         return {"sensors": lambda: self.sample_sensors(memory, passive_sensors, sonar),
                 "joints": motion.sample_joints if motion else unavailable,
-                "motion": motion_state if motion else unavailable,
+                "motion": (lambda: self.sample_motion_state(motion, posture, odometry)) if motion else unavailable,
                 "autonomy": autonomy.sample if autonomy else unavailable,
                 "lights": lights.sample if lights and lights.groups else unavailable}
 

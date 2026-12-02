@@ -43,13 +43,14 @@ class Odometry(object):
         self.origin_id = uuid.uuid4().hex
         self.origin_reason = "connection_started"
 
-    def sample(self):
+    def sample(self, read=None):
+        read = read or self.call
         result = {"origin_id": self.origin_id, "origin_reason": self.origin_reason,
                   "frame": "odometry", "velocity_frame": "robot",
                   "pose": None, "pose_reason": None, "velocity": None, "velocity_reason": None,
                   "pose_source": "joint_sensors", "velocity_source": "native_estimate"}
         try:
-            raw = vector(self.call(self.motion, "getRobotPosition", True))
+            raw = vector(read(self.motion, "getRobotPosition", True))
             if abs(raw[2]) > math.pi + 0.0001:
                 raise ValueError("Invalid native yaw")
             if self.anchor is None:
@@ -66,7 +67,7 @@ class Odometry(object):
             result.update(origin_id=self.origin_id, origin_reason=self.origin_reason,
                           pose_reason="native_pose_unavailable")
         try:
-            values = vector(self.call(self.motion, "getRobotVelocity"))
+            values = vector(read(self.motion, "getRobotVelocity"))
             result["velocity"] = dict(zip(("x", "y", "yaw"), values))
         except Exception:
             result["velocity_reason"] = "native_velocity_unavailable"
