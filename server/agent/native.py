@@ -154,7 +154,7 @@ class NativeDriver(object):
         except Exception:
             self.posture = None
             self.safety_posture = None
-        self.autonomy = Autonomy(self.session, self.call)
+        self.autonomy = Autonomy(self.session, self.call, monotonic)
         self.description["autonomy"] = self.autonomy.catalog
         self.motion_events = MotionEvents(self.memory, self.call, self.observe)
         self.description["motion_events"] = self.motion_events.support

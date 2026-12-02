@@ -158,6 +158,12 @@ async def test_drive_hazards_cancel_owned_move_and_do_not_resume(wanderer_rig, h
         if hazard in {"bumper", "obstacle", "stale", "foot_contact_missing"}:
             with pytest.raises(ValueError):
                 app.start("forward")
+        if hazard == "stale":
+            report = next(message for message in messages if "observations are stale" in message)
+            assert all(
+                field in report
+                for field in ("motion=", "sensors=", "bridge queue", "local elapsed")
+            )
         if hazard == "face":
             assert app.last_face and app.last_face.frame == "camera.top"
 

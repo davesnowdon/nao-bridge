@@ -67,6 +67,7 @@ CONFIGURATION_KINDS = {"motion.stiffness_change", "motion.wake", "motion.rest"}
 AUTONOMY_TRANSITION = "autonomy.transition"
 AUTONOMY_RESTORE = "autonomy.restore"
 AUTONOMY_RESOURCE = "autonomy.configuration"
+LIFE_RESTORE_TIMEOUT_SECONDS = 12.0
 AUTONOMY_KINDS = {AUTONOMY_TRANSITION, AUTONOMY_RESTORE}
 MOTION_ACTIONS = CONFIGURATION_KINDS | {"motion.posture_change", "motion.move"}
 PLAIN_SPEECH = "speech.utterance"
@@ -390,6 +391,12 @@ class Core:
             for group, value in data["groups"].items():
                 if group not in GROUPS:
                     continue
+                if group == "autonomy" and value is not None and "_catalog" in value:
+                    value = dict(value)
+                    catalog = value.pop("_catalog")
+                    if catalog != self.info.get("autonomy"):
+                        self.info["autonomy"] = catalog
+                        self.emit("robot.capabilities_changed", self.capabilities())
                 previous = self.samples.get(group)
                 start, end = data.get("windows", {}).get(
                     group, [data.get("started", self.clock()), data.get("finished", self.clock())]
@@ -422,13 +429,16 @@ class Core:
                 requests = sub.public["samples"]
                 if not requests or not sub.buffer or sub.buffer.closed:
                     continue
-                rate = requests[0]["rate_hz"]
+                request = requests[0]
+                if set(request["groups"]).isdisjoint(data["groups"]):
+                    continue
+                rate = request["rate_hz"]
                 if self.clock() - sub.last_sample >= 1 / rate:
                     sub.last_sample = self.clock()
                     sub.buffer.put(
                         self.event(
                             "state.sample",
-                            {"state": self.state(requests[0]["groups"]), "skipped_samples": 0},
+                            {"state": self.state(request["groups"]), "skipped_samples": 0},
                         )
                     )
         elif (
@@ -1868,14 +1878,13 @@ class Core:
             raise BridgeError("robot_unavailable", "Robot is not connected", 503)
         supported = self.available_autonomy_settings()
         requested = set(body["settings"])
-        if (
-            requested - supported and not body.get("allow_partial", False)
-        ) or not requested & supported:
+        unavailable = requested - supported
+        if (unavailable and not body.get("allow_partial", False)) or not requested & supported:
             raise BridgeError(
                 "unsupported",
                 "Requested autonomy settings are unavailable",
                 422,
-                {"settings": sorted(requested - supported)},
+                {"settings": sorted(unavailable)},
             )
         return FiniteCommand(
             AUTONOMY_TRANSITION,
@@ -1883,6 +1892,7 @@ class Core:
             {
                 "settings": body["settings"],
                 "allow_partial": body.get("allow_partial", False),
+                **({"unavailable_settings": sorted(unavailable)} if unavailable else {}),
                 "restore_on_close": body.get("restore_on_close", False),
             },
             retained_resources=[AUTONOMY_RESOURCE],
@@ -2242,7 +2252,10 @@ class Core:
         if op is not None:
             self.start_operation(op)
             try:
-                async with asyncio.timeout(self.settings.backend_timeout_seconds):
+                timeout = self.settings.backend_timeout_seconds
+                if "life_state" in eligible:
+                    timeout = max(timeout, LIFE_RESTORE_TIMEOUT_SECONDS)
+                async with asyncio.timeout(timeout):
                     restored = await self.backend.restore_autonomy(
                         op.public["id"], sid, {"settings": eligible}
                     )

@@ -192,7 +192,7 @@ def test_autonomy_restoration_requires_a_fence_in_the_same_epoch(agent_module):
     assert agent.valid(request) == "session_not_fenced"
 
 
-def test_autonomy_rechecks_fencing_between_native_mutations(agent_module):
+def test_slow_life_setter_is_awaited_and_later_mutations_are_fenced(agent_module):
     import autonomy
 
     agent = bare_agent(agent_module)
@@ -210,6 +210,8 @@ def test_autonomy_rechecks_fencing_between_native_mutations(agent_module):
 
         def setState(self, value, **kwargs):
             def complete(timeout):
+                if timeout < 6500:
+                    raise RuntimeError("Future timeout")
                 values["life_state"] = value
                 writes.append("life_state")
                 agent.revoked["session"] = (agent_module.monotonic(), agent.epoch)
@@ -225,7 +227,9 @@ def test_autonomy_rechecks_fencing_between_native_mutations(agent_module):
         service=lambda name, **kwargs: types.SimpleNamespace(value=lambda timeout: services[name])
     )
     control = autonomy.Autonomy(
-        session, lambda service, method, *args: getattr(service, method)(*args)
+        session,
+        lambda service, method, *args: getattr(service, method)(*args),
+        agent_module.monotonic,
     )
     agent.driver.autonomy = control
     request = {

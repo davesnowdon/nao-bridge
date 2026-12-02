@@ -153,6 +153,35 @@ async def test_explicit_manual_and_stiffness_settings_not_restored_on_close(reco
     assert backend.joint_state["stiffness"]["LHand"] == 0.2
 
 
+async def test_manual_profile_updates_after_autonomy_rediscovery(recorder_rig):
+    async with recorder_rig() as (recorder, core, backend):
+        generation = core.generation
+        catalog = {name: dict(item) for name, item in backend.autonomy_catalog.items()}
+        catalog["life_state"].update(status="unavailable", reason="native_discovery_unconfirmed")
+        await core.backend_event(
+            "sample",
+            {"groups": {"autonomy": {"_catalog": catalog, "settings": {}, "unavailable": {}}}},
+        )
+        await until(lambda: "life_state" in recorder.manual_profile.unavailable_settings)
+        await core.backend_event(
+            "sample",
+            {
+                "groups": {
+                    "autonomy": {
+                        "_catalog": backend.autonomy_catalog,
+                        "settings": {},
+                        "unavailable": {},
+                    }
+                }
+            },
+        )
+        await until(lambda: "life_state" not in recorder.manual_profile.unavailable_settings)
+        assert recorder.stream_ready and core.generation == generation
+        await recorder.manual()
+        await until(lambda: not recorder.busy)
+        assert backend.autonomy_state["life_state"] == "disabled"
+
+
 async def test_stop_interrupts_preparation_before_delayed_listener_pause_dispatch(recorder_rig):
     async with recorder_rig() as (recorder, core, backend):
         await recorder.capture()

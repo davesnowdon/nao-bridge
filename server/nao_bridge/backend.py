@@ -732,7 +732,9 @@ class FakeBackend:
         settings = []
         for name, value in payload["settings"].items():
             before = self.autonomy_state[name]
-            supported = self.autonomy_catalog[name]["status"] == "available"
+            supported = self.autonomy_catalog[name][
+                "status"
+            ] == "available" and name not in payload.get("unavailable_settings", [])
             skipped = not supported or result.get("cancelled")
             if not skipped:
                 self.autonomy_state[name] = value

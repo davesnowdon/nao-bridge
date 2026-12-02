@@ -17,7 +17,7 @@ except ImportError:
 
 from native import FixtureDriver, NativeDriver
 from motion import valid_trajectory, valid_motion_action
-from autonomy import valid_autonomy, valid_restoration, TransitionStopped
+from autonomy import LIFE_WRITE_TIMEOUT_MS, valid_autonomy, valid_restoration, TransitionStopped
 from controls import JointControls, ControlError
 from sampling import GROUPS, GroupSampler
 from recognition import valid_configuration
@@ -363,7 +363,7 @@ class Agent(object):
                 record["phase"] = "dispatch_started"
                 future = getattr(service, method)(*args, **{"_async": True})
                 record["future"] = future
-            future.value(1000)
+            future.value(LIFE_WRITE_TIMEOUT_MS if method == "setState" else 1000)
 
         payload = request["payload"]
         if request["action"] == "restore_autonomy":

@@ -495,6 +495,14 @@ unknown outcomes retain resource quarantine. This is not an atomic transaction.
 Cancellation prevents later setters, but cannot undo a setting already applied or
 guarantee interruption of a native life transition.
 
+If a native capability probe fails temporarily, discovery can show the affected
+control as unavailable with `native_discovery_unconfirmed`. The bridge retries
+the probe and emits `robot.capabilities_changed` when the catalog changes. An
+accepted partial transition skips settings that were unavailable at admission,
+even if they become available before dispatch. A Life write has a separate
+deadline to allow time for native posture changes and is sent once, followed by
+state read-back after native completion.
+
 Python provides `nao.autonomy.state(...)` and
 `nao.autonomy.configure({"life_state":"disabled","basic_awareness":False})`, with
 matching sync/async methods and the usual `wait`, timeout and operation handles.
@@ -518,6 +526,8 @@ Both Python clients expose the close operation through
 `nao.cleanup_result` after leaving the context. An unknown native write retains
 resource quarantine. External changes, unavailable read-back, competing
 ownership, or a native safeguard can cause a setting to be skipped.
+For a session that opts in to Life restoration, use a Python `cleanup_timeout`
+of at least 16 seconds so closing can wait for a slow native Life transition.
 
 Restoring a life state can start autonomous activity. The bridge restores
 `disabled` and `solitary` through the usual life setter. Recreating an interactive
@@ -903,6 +913,11 @@ cleanup history capacity. It retains the latest robot-stop operation/key per
 session and coalesces calls while that stop is running. Its Operation becomes
 unknown if affected native work cannot be confirmed stopped. For motion alone,
 use the [motion stop scopes](#finite-walking-and-odometry).
+
+An in-flight light fade can leave a stop or session close reporting `unknown`
+with unresolved operation IDs. That result records what the bridge could confirm
+when the request settled. Check the affected operations and current diagnostics
+to see whether the fade later completed and released its resources.
 
 ```bash
 curl -fsS "$BRIDGE/api/robot/diagnostics"
