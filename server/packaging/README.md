@@ -31,7 +31,10 @@
   while cached local builds still passed. The snapshot preserves the tested package
   versions. A hash-pinned copy of the locked CA-certificate package bootstraps HTTPS
   trust before apt runs; archive signature verification remains enabled, and any
-  index-fetch error fails the build. Refresh the snapshot, CA bootstrap pin and
+  index-fetch error fails the build. APT bounds HTTPS requests and retries.
+  Native CI has a 25-minute job limit, caches BuildKit layers, and runs the
+  fixture suite against the loaded image with networking disabled.
+  Refresh the snapshot, CA bootstrap pin and
   package lock together. See [Ubuntu's snapshot documentation](https://snapshot.ubuntu.com/).
 
 Python dependencies are locked separately in `server/uv.lock` and

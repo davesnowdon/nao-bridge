@@ -69,9 +69,8 @@ move is pending. Contract 1.4.0 connects the adapters to the production driver,
 owned operations, shared motion state and both Python SDKs. See the
 [research notes](research-notes.md#finite-walking-and-odometry-adapter) for limits.
 
-[PR #38](https://github.com/davesnowdon/nao-bridge/pull/38) targets `rewrite`.
-[PR #40](https://github.com/davesnowdon/nao-bridge/pull/40) supplies the discovery
-fix that the NAO6 smoke tests used.
+[PR #38](https://github.com/davesnowdon/nao-bridge/pull/38) merged into `rewrite`
+with the discovery fix from [PR #40](https://github.com/davesnowdon/nao-bridge/pull/40).
 
 Contract 1.5.0 adds scoped priority stop. A session can stop locomotion or all
 motion owned by any session. Speech and observation activities continue.
@@ -157,10 +156,11 @@ monitor client and deliberate resumption after reconnect.
 | Stream reset or connection generation change | Stop driving and rebuild observation. Discard the previous map when the pose origin changes. |
 | Sonar remains quarantined after a connection change | Resume passive observations. Wait for explicit bridge recovery and an observer reconnect before accepting another drive command. |
 
-`make check` passed lint, types, 600 server/integration tests (including 12
-Wanderer workflow cases) and 47 SDK tests. The native-container suite and the
-contract guard against PR #37 passed. The native suite checks raw HTTP fresh
-and stale observations and a new odometry origin after agent loss and recovery.
+`make check` passed lint, types, 603 server/integration tests (including 13
+Wanderer workflow cases) and 47 SDK tests at the merged PR #38 head,
+`ec488b8`. The native-container suite and the contract guard passed. The native
+suite covers fresh and stale HTTP observations, a new odometry origin after
+agent loss, and a fixture walk stopped by priority-lane EOF before agent restart.
 Expected results and client decisions are in the
 [portable scenarios](../contracts/fixtures/scenarios.json).
 
