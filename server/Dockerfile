@@ -15,9 +15,10 @@ RUN dpkg-deb --extract /tmp/ca-certificates.deb /tmp/ca-bootstrap \
     && mkdir -p /etc/ssl/certs \
     && cat /tmp/ca-bootstrap/usr/share/ca-certificates/mozilla/*.crt > /etc/ssl/certs/ca-certificates.crt \
     && rm -rf /tmp/ca-bootstrap /tmp/ca-certificates.deb \
-    && apt-get update --error-on=any \
-    && DEBIAN_FRONTEND=noninteractive xargs -a /opt/nao-bridge/os-packages.lock \
-       apt-get install -y --no-install-recommends \
+    && timeout --kill-after=15s 5m apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=20 update --error-on=any \
+    && DEBIAN_FRONTEND=noninteractive timeout --kill-after=15s 10m \
+       xargs -a /opt/nao-bridge/os-packages.lock \
+       apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=20 install -y --no-install-recommends \
     && dpkg-query -W '-f=${binary:Package}=${Version}\n' | LC_ALL=C sort > /tmp/resolved-packages \
     && diff -u /opt/nao-bridge/os-packages.lock /tmp/resolved-packages \
     && rm -rf /var/lib/apt/lists/*

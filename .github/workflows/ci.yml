@@ -42,6 +42,18 @@ jobs:
           if-no-files-found: error
   native-container:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - run: make test-container
+      - uses: docker/setup-buildx-action@988b5a0280414f521da01fcc63a27aeeb4b104db # v3.6.1
+      - name: Build native test image
+        uses: docker/build-push-action@16ebe778df0e7752d2cfcbd924afdbbd89c1a755 # v6.6.1
+        with:
+          context: .
+          file: server/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: nao-bridge-core
+          cache-from: type=gha,scope=nao-bridge-native,timeout=2m
+          cache-to: type=gha,scope=nao-bridge-native,mode=max,timeout=2m,ignore-error=true
+      - run: make test-container-run
