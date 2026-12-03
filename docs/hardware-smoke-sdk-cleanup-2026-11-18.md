@@ -1,4 +1,4 @@
-# SDK cleanup smoke test — 18 November 2026
+# SDK cleanup smoke test, 18 November 2026
 
 A NAO6 running NAOqi **2.8.7.4** passed a focused HTTP/SSE smoke test of the
 SDK/library cleanup at source commit `0e4604275ba3a6a280f3d9e8e444a06430306216`.

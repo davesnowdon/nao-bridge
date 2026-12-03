@@ -34,7 +34,7 @@ and `bumper.left` / `bumper.right`. A bumper is a foot-level value: either inter
 switch being pressed makes it true. These are not separate outer/inner buttons.
 Hand pad left/right labels follow the native sensor names.
 
-`GET /sensors` lists IDs, labels, units, state locations, and separate availability
+`GET /sensors` lists IDs, labels, units, state locations and separate availability
 for sampled state and dedicated `touch.changed` events. It reads the shared cache,
 without triggering extra native reads or creating a control session. The Python
 equivalents are `nao.sensors.list()` and `nao.sensors.state()` (await both with
@@ -45,7 +45,7 @@ foot; otherwise the aggregate is unknown. Group freshness describes acquisition
 age, so inspect individual nulls as well. Dedicated events and raw state are
 separate observations: an edge can arrive before the next shared sample.
 
-The catalog also includes `battery.charge`, in percent. Its value is
+The catalogue also includes `battery.charge`, in percent. Its value is
 `groups.sensors.value.battery.charge` (integer 0–100 or null), with a sibling
 `reason` for missing/invalid readings. `BatteryStateValue` describes that object.
 It uses shared state samples rather than a dedicated public battery event;
@@ -53,8 +53,8 @@ fresh acquisition does not establish when the robot last updated its battery val
 No charging or charger-connected status is inferred from charge.
 
 Passive observations live in `groups.sensors.value.readings`, keyed by their
-catalog IDs. Each is `{ "value": ..., "reason": ... }`; null is unavailable or
-invalid, while zero and false are valid. The catalog's `state_path` contains
+catalogue IDs. Each is `{ "value": ..., "reason": ... }`; null is unavailable or
+invalid, while zero and false are valid. The catalogue's `state_path` contains
 literal object keys relative to the group value. For example,
 `["readings", "inertial.angle.x", "value"]` locates an angle; do not split the
 sensor ID on dots. This also works for touch and battery without special cases.
@@ -69,7 +69,7 @@ sensor ID on dots. This also works for touch and battery without special cases.
 | `foot.left/right.contact`, `foot.contact` | Boolean native ground-contact indication; the combined value means at least one foot |
 | `joint.<joint-name>.temperature` | `degC`, for discovered joints |
 
-Slash notation in this table abbreviates separate IDs; the catalog supplies the
+Slash notation in this table abbreviates separate IDs; the catalogue supplies the
 exact strings. `source` reports native key discovery independently of `state`,
 which reports whether the latest shared reading is fresh and valid. Unsupported
 keys have null readings with `native_key_unavailable`; failed discovery uses
@@ -88,7 +88,7 @@ still require hardware acceptance. Managed sonar is described below.
 string). Each native event reports its own field, not an atomic pair.
 `motion.fall_changed` carries `phase: "falling"` or `"fallen"`, indicating native
 fall-manager start or completion. These are observations, not a persistent fallen
-boolean or proof of recovery. No event is synthesized for an absent source.
+boolean or proof of recovery. No event is synthesised for an absent source.
 Capabilities expose discovered `motion_events.posture_fields` and `.fall_phases`;
 `GET /events/types` links the payload schemas and reports availability.
 
@@ -101,15 +101,15 @@ read/write support) and a `chains` map. Hands use ratios; other joints use radia
 The hip-yaw-pitch aliases report their shared motor. Discovery bounds are not a
 complete collision envelope: head/ankle restrictions also depend on other joint
 positions, and native safeguards remain enabled. Finite joint/trajectory commands
-are implemented; physical motion and stop behavior still need robot acceptance.
+are implemented; physical motion and stop behaviour still need robot acceptance.
 `GET /motion/postures` lists native posture names and discovery availability.
 
 `GET /state?include=joints,motion` returns `groups.joints.value.measured`,
 `.commanded`, and `.stiffness`, each keyed by joint name. The named value schemas
 are `JointStateValue` and `MotionStateValue`; `motion` contains `awake`,
-`locomotion_active`, and `posture` (null when unrecognized). The Python methods are
+`locomotion_active`, and `posture` (null when unrecognised). The Python methods are
 `nao.motion.joints()`, `.postures()`, and `.state(require_fresh=True)`; discovery
-methods return typed catalogs with `items` and availability. These groups also work
+methods return typed catalogues with `items` and availability. These groups also work
 in sampling subscriptions. All readers share the same producer. Freshness counts
 from the start of each group's acquisition, not the arrival of its final response;
 the snapshot acquisition window exposes skew across groups. The 10 Hz limit is a
@@ -120,7 +120,7 @@ do not change the native producer's requested cadence. Independent sampling-grou
 workers acquire sensors, joints, motion and autonomy separately. A slow/failed
 read affects its group; completed groups continue updating the shared cache.
 In-flight readings from a previous connection are discarded. Native service-side
-serialization can still affect observed rates and must be measured on hardware.
+serialisation can still affect observed rates and must be measured on hardware.
 
 ## Finite walking and odometry
 
@@ -137,10 +137,10 @@ The axes are metres forward and left, and radians counterclockwise, relative
 to the robot at native execution start. Omitted components default to zero.
 Supply at least one nonzero component, with at most 1 m total translation and
 pi radians rotation. Speed defaults to 0.3 of the discovered default step
-frequency. Values must be positive, at most one, and within the discovered
+frequency. Values must be positive, at most one and within the discovered
 frequency bounds. Physical velocity depends on the native gait and surface.
 
-The robot must be awake, idle, and have stiff joints with fresh observations.
+The robot must be awake, idle and have stiff joints with fresh observations.
 Prepare it explicitly before a move. Walking reserves locomotion and the body
 joints so concurrent joint, posture and autonomy commands cannot interfere.
 The bridge leaves native safeguards enabled. A successful operation reports
@@ -158,7 +158,7 @@ Hardware stop timing and distance require acceptance on each robot model.
 which includes finite moves and velocity leases. Use `{"scope":"all"}`
 to include other joint motion and joint controls.
 Both scopes can stop motion owned by another session. Independent speech,
-managed sensor sources and recordings continue. A matching pending, running,
+managed sensor sources and recordings continue. A matching pending, running
 or unresolved motion step interrupts its sequence and cancels unfinished
 siblings. A completed motion step alone leaves the sequence running.
 The all-motion scope requests
@@ -217,7 +217,7 @@ cached sonar values immediately, before native cleanup finishes.
 
 No echo does not prove clear space. `frame` remains null until source geometry is
 verified. Per-reading quality describes interpretation; group freshness describes
-bridge acquisition, not the native producer's update time. The catalog exposes
+bridge acquisition, not the native producer's update time. The catalogue exposes
 `producer: "sonar"`, per-side source availability and `reliable_range`; capabilities
 include source readiness, settling policy and limits. Defaults allow 32 outstanding
 observers and 256 retained records. Terminal history and retry records are bounded.
@@ -347,7 +347,7 @@ the stop is confirmed. For a dispatched target, `result.stop` reports
 can require another stop before ownership is released. Poll the original
 operation if its outcome is `unknown`. Only a confirmed outcome on the same
 connection or explicit fenced recovery releases quarantine. An ended control
-ID cannot be reused. Loss of the agent, container, or robot link can prevent a
+ID cannot be reused. Loss of the agent, container or robot link can prevent a
 stop attempt.
 
 ## Absolute joint moves and trajectories
@@ -361,7 +361,7 @@ No command in this surface implicitly wakes the robot or changes stiffness.
 `POST /motion/trajectory_runs` accepts `{"trajectory":{...}}`, using the named
 `Trajectory` schema. Keyframes have positive, strictly increasing times in seconds,
 absolute `positions`, and optional names. The limits are 1,000 keyframes, 32 joints
-per frame, 600 seconds total, and the advertised request-byte bound. Each joint has
+per frame, 600 seconds total and the advertised request-byte bound. Each joint has
 its own timeline: omitted intermediate points are not filled in; after its last
 point it holds its target until the end. The adapter submits one native
 `angleInterpolation` call. It does not promise a particular interpolation curve or
@@ -371,7 +371,7 @@ timelines if both are present; both names reserve the same motor.
 Four ordinary native operations can be active at once, including unknown outcomes
 that still own resources. Admission rejects excess work instead of accumulating
 stale commands. Disjoint motion and speech can run concurrently. Targeted cancel,
-session cleanup, and priority stop attempt native interruption; uncertainty retains
+session cleanup and priority stop attempt native interruption; uncertainty retains
 quarantine. None of these paths removes stiffness. This is not a verified
 controlled-hold implementation; interactive setpoints remain unavailable.
 
@@ -386,10 +386,10 @@ validated by the server. See [the example trajectory](../contracts/fixtures/traj
 ### Built-in gestures
 
 `GET /motion/gestures` lists `wave`, `point`, `nod`, and `shake` with their required
-posture, available variants, and joint resources. Both arm gestures have left and
-right variants. `point` extends the selected arm forward, briefly holds the pose,
+posture, available variants and joint resources. Both arm gestures have left and
+right variants. `point` extends the selected arm forward, briefly holds the pose
 and returns to the measured start for each repetition. Each head gesture reserves
-both head joints. The catalog is
+both head joints. The catalogue is
 session-free and includes the connection generation.
 
 `POST /motion/gesture_runs` returns a `motion.gesture_run` Operation.
@@ -399,7 +399,7 @@ and `strength` from 0.25 to 1 (default 0.65). The arm gestures also accept `side
 `motion.gestures()` and `motion.gesture("wave", side="right")`.
 
 A gesture requires fresh measured joint angles, an awake robot, stiff
-target joints, and idle locomotion. The arm gestures require `StandInit`. The bridge
+target joints and idle locomotion. The arm gestures require `StandInit`. The bridge
 compiles a bounded trajectory from the observed pose, plans a return to that
 pose on normal completion, and checks joint limits and the head gesture
 envelope. The agent rechecks the starting angles and required posture before
@@ -440,7 +440,7 @@ Python's `move_joints`, `head`, `hand` and `play` accept the same
 add `wait=False` to receive its handle immediately. The handle's
 `data.replaces_operation_id` identifies its predecessor. Interactive setpoints are
 a separate planned feature; repeated finite replacements do not provide that
-protocol's expiry or hold behavior.
+protocol's expiry or hold behaviour.
 
 ## Explicit autonomy settings
 
@@ -474,19 +474,19 @@ each setting's requested, before and observed values, status and reason. Life st
 is applied first, followed by the other settings in name order. `result.state_refreshed`
 reports whether a subsequent shared autonomy sample arrived.
 
-Transitions temporarily reserve all discovered joints, locomotion, speech output,
+Transitions temporarily reserve all discovered joints, locomotion, speech output
 and recognition, as well as autonomy configuration. A change to life or autonomous
 blinking also reserves lights. Completed settings keep autonomy configuration
 owned by the session. Other commands can then use released actuator resources;
 another session cannot change autonomy until ownership ends. Native external
 activities are outside bridge ownership. Life transitions can stop those activities
-or enable new behavior; this is not a promise that a life toggle leaves physical
+or enable new behaviour; this is not a promise that a life toggle leaves physical
 pose or stiffness unchanged. The bridge itself adds no wake, rest or posture call
 and exposes no controls for disabling fall/collision/thermal safeguards.
 
 A read-back mismatch fails the operation. The adapter attempts rollback only for
 known applied settings whose current values still match its request and while it
-still has authority. External changes, un-restorable life states, or an unknown
+still has authority. External changes, un-restorable life states or an unknown
 native write prevent blind restoration. Per-setting rollback results are reported;
 unknown outcomes retain resource quarantine. This is not an atomic transaction.
 Cancellation prevents later setters, but cannot undo a setting already applied or
@@ -494,7 +494,7 @@ guarantee interruption of a native life transition.
 
 If a native capability probe fails temporarily, discovery can show the affected
 control as unavailable with `native_discovery_unconfirmed`. The bridge retries
-the probe and emits `robot.capabilities_changed` when the catalog changes. An
+the probe and emits `robot.capabilities_changed` when the catalogue changes. An
 accepted partial transition skips settings that were unavailable at admission,
 even if they become available before dispatch. A Life write has a separate
 deadline to allow time for native posture changes and is sent once, followed by
@@ -508,7 +508,7 @@ matching sync/async methods and the usual `wait`, timeout and operation handles.
 
 `restore_on_close` defaults to false on transitions and profile runs. Set it
 to true to request restoration on session close or lease expiry. The bridge
-fences the session's commands, settles its work, and reserves the resources
+fences the session's commands, settles its work and reserves the resources
 needed for restoration. On the same connection generation, the agent reads each
 setting again and writes its saved value only while the current value matches
 the last confirmed write by the session. For consecutive opted-in changes, the
@@ -522,7 +522,7 @@ The report links to the `autonomy.restore` operation when the bridge created one
 Both Python clients expose the close operation through
 `nao.cleanup_result` after leaving the context. An unknown native write retains
 resource quarantine. External changes, unavailable read-back, competing
-ownership, or a native safeguard can cause a setting to be skipped.
+ownership or a native safeguard can cause a setting to be skipped.
 For a session that opts in to Life restoration, use a Python `cleanup_timeout`
 of at least 16 seconds so closing can wait for a slow native Life transition.
 
@@ -539,7 +539,7 @@ and [NAOqi 2.8 life states](https://doc.aldebaran.com/2-8/ref/life/state_machine
 `rgb` or `mono` mode, and the resource IDs used to arbitrate overlapping
 groups. The common IDs are `eyes`, `eyes.left`, `eyes.right`, `chest`,
 `feet.left`, `feet.right`, `ears`, `ears.left`, `ears.right` and `head`.
-The catalog only contains groups confirmed by that connection's discovery.
+The catalogue only contains groups confirmed by that connection's discovery.
 
 `POST /lights/transitions` requires a session and returns a `lights.transition`
 Operation. For example, this body fades both eyes to half-strength blue over
@@ -550,7 +550,7 @@ half a second.
 ```
 
 Send `color`, `brightness`, or both for RGB. An RGB brightness-only request
-sets white at that level. With a color, brightness scales each normalized
+sets white at that level. With a colour, brightness scales each normalised
 channel and defaults to 1. Monochrome groups accept brightness alone. Brightness
 is a ratio from 0 to 1, and duration is 0–10 seconds with a default of 0.
 Concurrent transitions need disjoint resources. After a successful transition,
@@ -559,7 +559,7 @@ ownership and leaves the applied light levels in place.
 
 `GET /state?include=lights` and optional `lights` groups in `state.sample`
 provide read-back independently of operation status. The group value conforms
-to `LightStateValue`. Each RGB reading contains normalized red, green and blue
+to `LightStateValue`. Each RGB reading contains normalised red, green and blue
 levels; each monochrome reading contains `intensity`. Uniform, valid native
 actuator values produce `observed`. Differing values within a channel produce
 a null channel and `mixed`. An absent or invalid native value yields a null
@@ -578,7 +578,7 @@ Both Python clients offer `lights.groups()`, `lights.state()`, and
 ## Speech
 
 `GET /speech/options` reports available languages and voices, defaults,
-volume and rate bounds, and availability of animated speech for the current
+volume and rate bounds, plus availability of animated speech for the current
 connection generation. Both Python clients expose this as `speech.options()`
 without creating a session. The native backend currently exposes the discovered
 default voice. It can speak in the reported plain-speech languages with local
@@ -595,7 +595,7 @@ To use contextual gestures, pass `animated: true` in HTTP or
 `animated_languages` list in speech options. Animated speech also needs fresh
 state showing an awake robot and stiff joints. It requests neither wake nor
 stiffness. The resulting `speech.animated_utterance` Operation owns speech
-output, locomotion, and all discovered joint and light resources.
+output, locomotion and all discovered joint and light resources.
 
 Cancel and all-motion stop can target animated speech. Confirmation requires
 audio stop, native motion stop and a settled utterance. The bridge reports an
@@ -633,35 +633,35 @@ changes made outside the bridge. Event data has the same shape as the autonomy
 state value, including unavailability reasons. Read
 `GET /state?include=autonomy` for initial state and after a stream reset.
 
-## Installed behaviors
+## Installed behaviours
 
 `GET /behaviors` is session-free. It returns installed names sorted by name,
 a `next_cursor` for the next page, and the connection generation. Send the
 cursor back with `limit` between 1 and 12. Start a new listing after a generation
-change. Discovery is refreshed when the native connection opens. The catalog
+change. Discovery is refreshed when the native connection opens. The catalogue
 can expose up to 512 names and marks larger inventories as truncated.
 
 The response also reports whether execution is available and the last
-observed list of running native behaviors. The `behavior.changed` SSE event
+observed list of running native behaviours. The `behavior.changed` SSE event
 carries a replacement running list whenever the native source reports a
 change. An empty list means the observed set is empty. A null list means
 observation is unavailable. These observations include runs started outside
 the bridge and carry no bridge operation ID. After a stream reset, read the
-catalog again before relying on the running list.
+catalogue again before relying on the running list.
 
 When execution is available, send `{"name": "installed-package/behavior"}`
 to `POST /behaviors/runs` with an active session. The agent rechecks the
-installation and refuses to take over a behavior already running on the
+installation and refuses to take over a behaviour already running on the
 robot. Runs require fresh awake and stiff motion state. The
-`behavior.run` Operation reserves behavior execution, speech output,
-locomotion, and all discovered joint and light resources. Policies that
-pause vocabulary listening during output also apply to an installed behavior.
+`behavior.run` Operation reserves behaviour execution, speech output,
+locomotion and all discovered joint and light resources. Policies that
+pause vocabulary listening during output also apply to an installed behaviour.
 Native completion establishes that the named run has returned and is no
 longer running.
 
 Cancel or issue an all-motion or robot stop to request a scoped native stop
-of bridge-owned behavior work. Confirmation requires that the native stop
-returns, the run call settles, and the named behavior is reported inactive.
+of bridge-owned behaviour work. Confirmation requires that the native stop
+returns, the run call settles and the named behaviour is reported inactive.
 An unresolved run retains its resources. Physical execution stays gated
 pending hardware verification. Discovery and running-set observations can
 still be available.
@@ -680,7 +680,7 @@ URL. Example body:
 
 Only vocabulary is required. Defaults are the discovered recognition language,
 threshold 0.5, output suppression enabled and manual pause disabled. Discovery is
-in `capabilities.recognition`; it does not activate a recognizer. Vocabulary is
+in `capabilities.recognition`; it does not activate a recogniser. Vocabulary is
 limited to 64 unique nonempty phrases, 128 characters each and 2048 characters
 total. Recognition uses exact phrases, not transcription or word spotting.
 
@@ -688,7 +688,7 @@ Creation starts asynchronously. Read `GET /speech/listeners/{id}` or observe
 `speech.listener_changed`: statuses are `starting`, `configuring`, `warming`,
 `listening`, `paused`, `stopping`, `stopped`, `failed`, and `unknown`. Configuration
 completion does not prove readiness; without a native readiness source the activity
-stays `warming`, although actual recognized hypotheses can be delivered. Its fields
+stays `warming`, although actual recognised hypotheses can be delivered. Its fields
 include configuration, pause reason and failure. GET requires the owner's session
 ID and remains available after that session ends, within retention.
 
@@ -701,7 +701,7 @@ cannot be resumed. These routes return Listener resources, not command Operation
 
 Listeners share one native producer when vocabulary, language and
 `pause_during_output` match; phrase ordering is irrelevant. Incompatible requests
-return 409 before changing the recognizer. Confidence thresholds and manual pause
+return 409 before changing the recogniser. Confidence thresholds and manual pause
 can differ. Stopping one listener leaves compatible peers active. Default limits
 are 32 live/unresolved listeners and 256 retained records, advertised in capabilities;
 released records use the normal history interval.
@@ -712,12 +712,12 @@ are scoped to the owning session. Filter multiple listener IDs in the applicatio
 After `stream.reset`, GET owned listeners to reconcile readiness; recognition events
 are not replayed.
 
-Before speech starts, the recognizer confirms its pause. It resumes after known
+Before speech starts, the recogniser confirms its pause. It resumes after known
 speech completion/cancellation except for manually paused listeners. Unknown speech
 keeps suppression in effect across agent restart until confirmed stop or explicit
 fenced recovery. Opt-out permits recognition during bridge output. Uncertain
-suppression prevents speech dispatch and quarantines recognition. Audio playback
-will use the same policy when that later domain is implemented.
+suppression prevents speech dispatch and quarantines recognition. The same policy
+is planned for audio playback when that later domain is implemented.
 
 Session expiry/close stops owned listeners; priority stop stops all listeners and
 active output. Recognition cleanup has a dedicated bounded worker. Actuator stop
@@ -728,7 +728,7 @@ Unknown recognition requires agent recovery; reconnect never resumes listeners.
 Explicit fenced release can release an old generation's logical ownership while
 preserving its `unknown` record. For a current-generation unknown transition,
 restart the agent before release. Native applications/ALDialog can interfere with
-the global recognizer; the bridge refuses observed existing activity and does not
+the global recogniser; the bridge refuses observed existing activity and does not
 stop other applications or change autonomous-life/expression settings implicitly.
 Python listener handles are still being added; the HTTP/SSE contract is implemented.
 
@@ -781,17 +781,17 @@ evicted early; priority stop uses a dedicated per-session slot. See the
 documents. A document has `schema_version: "1.0"` and a `root` node. Use
 `sequence` for ordered children, `parallel` for concurrent branches, and
 `delay` for a bounded wait in seconds. Supported actions include speech,
-lights, gestures, installed behaviors, autonomy transitions, wake/rest,
+lights, gestures, installed behaviours, autonomy transitions, wake/rest,
 stiffness, postures, displacement, joint moves and trajectories.
 See the [hand-authored presentation](../contracts/fixtures/presentation-sequence.json).
 
 `POST /sequences/validate` needs no session. It checks the complete script
-without dispatching any actions. The result includes normalized arguments,
-required features, reserved resources, and a timeline keyed by zero-based
+without dispatching any actions. The result includes normalised arguments,
+required features, reserved resources and a timeline keyed by zero-based
 paths through the tree. An unknown start or duration is null. Parallel
 branches must have disjoint resources. Runtime checks still apply when a
 child starts, so an earlier wake or posture can prepare a later action.
-The bridge accepts up to 32 actions or delays, eight levels, and four
+The bridge accepts up to 32 actions or delays, eight levels and four
 concurrent native actions. It rejects estimated minimum duration above
 600 seconds and requests cancellation at a 600-second run deadline.
 
@@ -837,7 +837,7 @@ event boundaries. `source_time: null` means no source timestamp is available.
 
 Subscribe to exact event types from `/api/events/types`; filters can select a
 `sensor` or `operation_id`. A subscription supports one active stream. The default
-global limit is eight streams, four per session, and 16 subscriptions. Samples run at up to 10 Hz in
+global limit is eight streams, four per session and 16 subscriptions. Samples run at up to 10 Hz in
 this slice; exceeding that requires `allow_lower_rate: true`, and the response
 reports the accepted rate. Unrequested initial state still accompanies attachment.
 The three native touch callbacks and shared sampler are connection-scoped, not
@@ -847,7 +847,7 @@ Per-stream buffers hold at most 256 events/262144 bytes. Samples coalesce and re
 `skipped_samples`; discrete-event overflow closes that stream. A blocked HTTP send
 has a two-second bound. Other clients and native callbacks remain independent.
 Clients must notify the application immediately on disconnect/overflow, back off
-with jitter, and reconcile GET state/operations. Missing observations cannot be
+with jitter and reconcile GET state/operations. Missing observations cannot be
 recovered by fabricating robot actions.
 
 ```bash
@@ -897,7 +897,7 @@ sample rate. A rule does not activate sonar. Start an owned
 [sonar observer](#managed-sonar) when measurements are needed.
 The initial state sample includes sensors. The first usable sample establishes
 the baseline without an event. It starts inactive unless the reading meets the
-enter condition. Missing or stale readings, a new sonar producer, a stream gap,
+enter condition. Missing or stale readings, a new sonar producer, a stream gap
 or a sampling gap beyond two sample intervals (at least 250 ms) reset the
 baseline. Inspect fresh sensor state at startup and after gaps. Threshold events
 do not replace the robot's native safeguards.
@@ -935,7 +935,7 @@ return 404, and clients must deliberately create new sessions. No work is resume
 missing history does not establish whether earlier robot work stopped.
 
 JSON API failures use `{ "error": { "code", "message", "details", "retryable" },
-"request_id" }`. Keep unknown codes intact; `retryable` does not authorize arbitrary
+"request_id" }`. Keep unknown codes intact; `retryable` does not authorise arbitrary
 side-effect replay. Reject returned stream URLs that change the bridge origin.
 
 ## Still camera capture
@@ -943,7 +943,7 @@ side-effect replay. Reject returned stream URLs that change the bridge origin.
 `GET /api/vision/cameras` returns the current connection generation and
 discovered camera IDs (`top`, `bottom`), frames, resolutions and fields of view
 in radians when available. Discovery uses cached metadata and requires no session.
-The catalog is empty when no cameras are discovered or the robot is disconnected.
+The catalogue is empty when no cameras are discovered or the robot is disconnected.
 Check `features.vision.captures` for capture availability, which also requires
 asset storage.
 
@@ -957,7 +957,7 @@ Content-Type: application/json
 ```
 
 Both fields are optional. Defaults are `top` and `320x240`; use a mode from the
-catalog. Capture returns a 202 `vision.capture` Operation with its status URL in
+catalogue. Capture returns a 202 `vision.capture` Operation with its status URL in
 `Location`. The bridge processes one still capture at a time, including
 publication. A competing capture returns `resource_busy`. An unavailable camera
 returns `unsupported`, and unavailable asset storage returns `storage_unavailable`.
@@ -970,14 +970,14 @@ On success `result` matches `CameraCaptureResult`. Download the `asset_id` throu
 `GET /api/assets/{id}/content` or use the asset's SHA-256 and byte count to verify a
 local copy. The completed asset has kind `camera.image` and type `image/png`.
 Its metadata repeats `result.capture`, including the camera frame, dimensions,
-pixel format, bridge identity, connection generation, and the native read's
+pixel format, bridge identity, connection generation and the native read's
 start/end on the bridge timeline. The optional `source_time` uses the NAOqi
 camera's clock. Use the bridge window when relating an image to sensor or odometry
 samples. The camera can supply a buffered frame, so the window alone cannot
 establish exposure time. Angular bounds are present when the frame supplies them.
 
-Cancellation, session close, and robot-wide stop prevent publication if requested
-before the image enters storage finalization. The capture outcome becomes known
+Cancellation, session close and robot-wide stop prevent publication if requested
+before the image enters storage finalisation. The capture outcome becomes known
 after its native reply and cleanup. Once publication begins, `cancellable` is
 `false` and the operation settles to success or storage failure. Scoped motion stop
 allows a capture to continue. Incomplete PNGs are discarded on restart. Completed
@@ -1081,7 +1081,7 @@ stops when its last observer releases it.
 
 Landmark events use `vision.detections`. A landmark frame includes a
 `landmarks` array and an empty `faces` array. The landmark entries carry
-`marker_id`, the NAOmark code, along with angular centre, width, height,
+`marker_id`, the NAOmark code, along with angular centre, width, height
 and heading in radians. `id` identifies a detection in one frame. The
 observer only forwards frames whose reported camera matches the accepted
 configuration. `stream.ready` reports readiness for `vision.landmarks`
@@ -1118,7 +1118,7 @@ The tracker ID is also the ID of its `vision.face_tracking` operation.
 `starting`, `searching`, `tracking`, `lost`, `stopping`, and terminal
 `stopped`, `failed`, or `unknown` states. Stop using
 `POST /api/vision/trackers/{id}/stop` with `{}`. After a stream gap, read
-the tracker status. Session close, lease expiry, and a full motion or
+the tracker status. Session close, lease expiry and a full motion or
 robot stop request teardown.
 
 The agent requires the native tracker to be idle in Head mode with no arm
@@ -1138,7 +1138,7 @@ recording through the session-owned `POST /api/recordings` route.
 {"source":{"kind":"camera","camera":"top","resolution":"320x240","frame_rate":5},"duration":4,"max_bytes":524288}
 ```
 
-`source` uses the same camera, resolution, and integer frame rate as preview.
+`source` uses the same camera, resolution and integer frame rate as preview.
 The accepted source includes `format: "mjpeg-avi"`. Matching recordings
 and previews share the encoder and native camera feed. Different live
 configurations return `resource_busy`. A blocked writer drops frames once
@@ -1146,7 +1146,7 @@ its bounded queue fills and records that loss.
 
 The recording follows the same `starting`, `recording`, `stopping`,
 `completed`, and `failed` lifecycle as samples and reports a
-`recording.camera` operation. A finalized `camera.video` asset uses
+`recording.camera` operation. A finalised `camera.video` asset uses
 `video/x-msvideo` and supports checksum verification and byte ranges.
 The asset metadata includes frame count, dropped frames, acquisition
 times in the bridge clock and an aggregate gap summary. AVI plays the
@@ -1155,7 +1155,7 @@ loss information when playback duration is shorter than acquisition time.
 
 The duration limit starts at recording admission. A byte-limit or frame-gap
 failure keeps the frames already captured as a partial asset when the muxer
-can finalize them. A process crash can also leave a partial asset whose AVI
+can finalise them. A process crash can also leave a partial asset whose AVI
 index or trailer is incomplete. A cancelled recording follows the existing
 recording ownership and close rules. Both Python clients expose
 `nao.recordings.camera(duration=..., frame_rate=...)`.
@@ -1180,15 +1180,15 @@ validation. One microphone recording can run at a time. Camera and sample
 recordings can run alongside it within the shared storage and recording limits.
 
 Wait for `recording.microphone` to finish before reading the `microphone.audio`
-asset. Content is `audio/wav`, with a `.wav` download name, SHA-256, and byte
+asset. Content is `audio/wav`, with a `.wav` download name, SHA-256 and byte
 ranges. The duration bound starts at admission and caps the audio frame count.
 The asset metadata records the frame count and aggregate loss detected by the
 bridge. The WAV contains retained samples in order. A gap does not insert
-silence. Missing blocks, the byte limit, or an interrupted write can leave a
+silence. Missing blocks, the byte limit or an interrupted write can leave a
 playable partial asset. A storage restart reconstructs the header from the
 complete PCM samples and reports `recording_interrupted` for that asset.
 
-Stopping, cancelling, session close, and lease expiry release the microphone.
+Stopping, cancelling, session close and lease expiry release the microphone.
 An unconfirmed native stop blocks new recordings in the current connection
 generation. Both Python clients expose `nao.recordings.microphone(duration=...)`.
 
@@ -1206,7 +1206,7 @@ header. The asset metadata includes frame count, sample rate, channels, sample
 width and duration. The original bytes are retained with a checksum and can be
 downloaded through the normal asset endpoint. A malformed WAV returns 422,
 an oversized request returns 413, and insufficient asset space returns 507.
-Interrupted uploads that never finalized are discarded on restart.
+Interrupted uploads that never finalised are discarded on restart.
 
 An optional `Idempotency-Key` is scoped to the session. Retrying the same key
 with the original bytes returns the same result while its key is retained. A
@@ -1257,7 +1257,7 @@ Content-Type: application/json
 The 201 response includes `id`, `operation_id`, accepted `source`, bounds and
 `status: "starting"`. GET `/api/recordings/{id}` or observe `recording.changed` to
 track `recording`, `stopping` and `completed`/`failed`. The associated operation
-finishes only after finalization. GET status remains available to the owning
+finishes only after finalisation. GET status remains available to the owning
 retained session after closure. Creation and `POST /recordings/{id}/stop` accept
 idempotency keys; stop takes `{}` and returns 202 with the recording resource.
 Cancelling the associated operation also drains/finalizes before reporting cancelled.

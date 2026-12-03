@@ -1,6 +1,6 @@
 # HTTP/SSE contract
 
-The authoritative artifacts are [OpenAPI](../server/nao_bridge/contract/openapi.json)
+The authoritative artefacts are [OpenAPI](../server/nao_bridge/contract/openapi.json)
 and [named JSON schemas](../server/nao_bridge/contract/schemas.json). The server
 serves these exact files at `/api/openapi.json` and `/api/schemas.json`. OpenAPI's
 server prefix is `/api`; its paths omit that prefix. `/health/live`, `/health/ready`
@@ -9,7 +9,7 @@ bundled Swagger UI at `/docs`. Session-owned routes require `X-Session-ID` to
 associate work with its lifecycle and resource ownership.
 
 Read `info.version` in OpenAPI for the contract version. CI builds a
-`nao-bridge-contract-<version>.zip` artifact for each checked revision. Its
+`nao-bridge-contract-<version>.zip` artefact for each checked revision. Its
 `manifest.json` records the contract version and every bundled file's SHA-256.
 From a checkout, create the same archive with
 `python3 scripts/export_contract.py /tmp/contract-bundle`.
@@ -45,11 +45,11 @@ client implementation.
 The fake-server integration tests add expiry, resource conflicts, ambiguity,
 backpressure, retained history and explicit recovery. The production-container
 runner adds real SDK loopback callbacks, agent kill/freeze and restart fencing.
-Neither is evidence of physical stop or callback behavior on a robot.
+Neither is evidence of physical stop or callback behaviour on a robot.
 
 `ThresholdRule`, `AcceptedThreshold` and `SensorThresholdChanged` describe
 configured crossings. The raw runner checks passive subscription setup.
-Scripted sample tests exercise both crossings and reset behavior through the
+Scripted sample tests exercise both crossings and reset behaviour through the
 shared feed. Optional additions to closed schemas used only as direct request
 bodies are compatible when existing fields and their constraints are unchanged.
 The guard checks references and requires a version bump.
@@ -60,9 +60,9 @@ explicit source and positive duration. The source can be state samples (NDJSON),
 camera video (MJPEG AVI) or microphone audio (PCM WAV). The request and scenario
 fixtures include missing bounds and invalid selections. The
 production container suite additionally kills the API during recording, then checks
-that finalized assets survive and interrupted files become partial without restoring
+that finalised assets survive and interrupted files become partial without restoring
 sessions or operations. `RecordingLine` describes metadata/sample/gap/end rows;
-`Asset` describes finalized completed/partial content. Assets have paginated metadata
+`Asset` describes finalised completed/partial content. Assets have paginated metadata
 and `asset.created` notifications, with GET reconciliation after an SSE gap.
 
 ## Request fingerprints
@@ -80,14 +80,14 @@ The portable test representation is recursive:
   Consequently `1.0` and `1e0` agree, `1` differs, and `-0.0` differs from `0.0`.
 - Strings are `s:` plus JSON string encoding with non-ASCII characters escaped as
   lowercase `\uXXXX` sequences (surrogate pairs for non-BMP characters). No Unicode
-  normalization is performed. Equivalent literal/escaped scalar values agree.
+  normalisation is performed. Equivalent literal/escaped scalar values agree.
 - Arrays are comma-separated representations inside brackets, preserving order.
 - Objects sort keys by Unicode scalar value, then join encoded key, colon and
   encoded value inside braces.
 
 Reject duplicate keys, invalid UTF-8/unpaired surrogates, NaN and infinities,
 including finite-looking exponents that overflow binary64. Do not coerce strings,
-booleans or numbers, or insert default fields before comparison.
+booleans or numbers. Do not insert default fields before comparison.
 
 Ordinary command keys and operation history are retained for 900 seconds by default;
 active/uncertain operations and active resources keep their identities longer.
@@ -109,12 +109,12 @@ cleanup budgets. Requests during an in-progress stop share its operation. Only t
 latest stop operation and latest stop retry key per session are retained; a new
 stop request can replace that history. A missing old result does not prove any
 physical outcome. Clients must not rely on the ordinary 15-minute retention
-window for session history under pressure, cleanup history, or stop requests.
+window for session history under pressure, cleanup history or stop requests.
 
 ## Version and change guard
 
 The additive 1.1 surface includes contact discovery, joints/postures, shared joint
-and motion state, wake/rest, stiffness and posture commands, absolute joint moves,
+and motion state, wake/rest, stiffness and posture commands, absolute joint moves
 and timed trajectory runs. The
 [`trajectory.json`](fixtures/trajectory.json) fixture is a portable three-pose
 document. `Trajectory` and `Keyframe` in the canonical schemas define its file

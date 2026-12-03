@@ -1,7 +1,7 @@
 # NAO6 increment 3 smoke test, 29 November 2026
 
 The robot reported NAOqi 2.8.7.4. Increment 3 testing used `7dd4afb` with the
-discovery-frame fix at `6d2ccaf`. The operator observed the walk, early stop,
+discovery-frame fix at `6d2ccaf`. The operator observed the walk, early stop
 and three-pose replay. Distances below are sensor-backed bridge odometry.
 [Increment 3 PR](https://github.com/davesnowdon/nao-bridge/pull/38) ·
 [Discovery fix PR](https://github.com/davesnowdon/nao-bridge/pull/40)
@@ -24,5 +24,5 @@ operator confirmed the robot was stationary and the test bridge was restarted.
 The robot was left standing and idle with Autonomous Life disabled.
 
 This is a smoke test on one NAO6. NAOv5 coverage, continuous velocity, physical
-hold, and faults during locomotion remain open. Discovery keeps
+hold and faults during locomotion remain open. Discovery keeps
 `hardware_verified: false`.
