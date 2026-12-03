@@ -1,14 +1,14 @@
 # Maintained-base packaging: decision and evidence
 
-Date: 6 November 2026. **Adopt the inverted packaging direction for the replacement API:** start with pinned Ubuntu 24.04, copy an isolated Python 2/NAOqi runtime from the existing immutable image, and run the modern Python API alongside it. This replaces the legacy-base preference in the original plan. HTTP/SSE, modern Python, and the two-process/one-container architecture remain unchanged.
+Date: 6 November 2026. **Adopt the inverted packaging direction for the replacement API:** start with pinned Ubuntu 24.04, copy an isolated Python 2/NAOqi runtime from the existing immutable image, and run the modern Python API alongside it. This replaces the legacy-base preference in the original plan. HTTP/SSE, modern Python and the two-process/one-container architecture remain unchanged.
 
-The maintained-base experiment passes the same 21 integration/failure checks as the legacy-base comparison, plus a broader binary and media audit. This establishes the Linux amd64 packaging choice. It does not close the physical-robot, Apple Silicon, production-supervision, or recording-pipeline gates. At the time of this experiment the production Dockerfile was unchanged; the replacement now adopts this recipe (see [implementation status](implementation-status.md)). [Dockerfile.inverted](https://github.com/davesnowdon/nao-bridge/blob/48592c9b5c94b198d91661fc7a785a7cf0c824f9/experiments/runtime-ipc/Dockerfile.inverted) is the historical comparison recipe. Current builds use [server/Dockerfile](../server/Dockerfile) and [server/packaging](../server/packaging/README.md).
+The maintained-base experiment passes the same 21 integration/failure checks as the legacy-base comparison, plus a broader binary and media audit. This establishes the Linux amd64 packaging choice. It does not close the physical-robot, Apple Silicon, production-supervision or recording-pipeline gates. At the time of this experiment the production Dockerfile was unchanged; the replacement now adopts this recipe (see [implementation status](implementation-status.md)). [Dockerfile.inverted](https://github.com/davesnowdon/nao-bridge/blob/48592c9b5c94b198d91661fc7a785a7cf0c824f9/experiments/runtime-ipc/Dockerfile.inverted) is the historical comparison recipe. Current builds use [server/Dockerfile](../server/Dockerfile) and [server/packaging](../server/packaging/README.md).
 
 The experiment harness and raw results are archived in Git at the immutable revision linked below; they are no longer maintained build inputs. Current verification uses `make test-container`. The binary/media findings remain relevant to future recording development, but do not prove a production recording pipeline.
 
 ## Why adopt it
 
-The public API and media tools can use a maintained operating system while the small SDK adapter retains its known interpreter and native libraries. Ubuntu 24.04 has a defined [maintenance lifecycle](https://ubuntu.com/about/release-cycle). Base-image maintenance does not update the vendored Python 2/SDK libraries or the separately pinned modern interpreter and wheels: each needs explicit inventory, updates where available, and regression testing. This experiment establishes compatibility, not an absence of vulnerabilities.
+The public API and media tools can use a maintained operating system while the small SDK adapter retains its known interpreter and native libraries. Ubuntu 24.04 has a defined [maintenance lifecycle](https://ubuntu.com/about/release-cycle). Base-image maintenance does not update the vendored Python 2/SDK libraries or the separately pinned modern interpreter and wheels: each needs explicit inventory, updates where available and regression testing. This experiment establishes compatibility, not an absence of vulnerabilities.
 
 Both packaging directions work on this host. The measured latency is similar, so performance is not the reason to choose the modern base. The benefit is making the modern application environment maintainable independently of the legacy SDK. Retain the old recipe as a comparison/recovery reference, not a second promised deployment mode.
 
@@ -16,7 +16,7 @@ Both packaging directions work on this host. The measured latency is similar, so
 
 | Component | Tested value |
 | --- | --- |
-| Base | Ubuntu 24.04.5, glibc 2.39, linux/amd64 |
+| Base | Ubuntu 24.04.5, glibc 2.39, `linux/amd64` |
 | Legacy interpreter | Original Python 2.7.6, UCS4 build, relocated to `/opt/legacy` |
 | SDK | Unmodified NAOqi 2.1.4.13 Linux amd64 tree |
 | Legacy dependencies | 18 copied shared libraries, with source paths, hashes, package versions and package copyright files |
@@ -39,7 +39,7 @@ Immutable inputs and local output identities:
 
 These output image IDs identify local builds, not published releases. Docker reports 1.063 GB uncompressed for the maintained-base experiment including FFmpeg, versus 1.128 GB for the legacy comparison without FFmpeg. These are feasibility images, not size-optimized production images; the stock FFmpeg package brings substantial transitive dependencies.
 
-The apt install is version-locked and fails if its complete installed inventory differs. Ubuntu repository retention is not guaranteed by that lock: retain package artifacts or use a suitable repository snapshot for long-term rebuilds. Refresh the base digest, OS lock, interpreter and wheel locks deliberately, then repeat the binary and integration checks. Nothing is fetched at container startup. No Python 2 package installation from PyPI is needed.
+The apt install is version-locked and fails if its complete installed inventory differs. Ubuntu repository retention is not guaranteed by that lock: retain package artefacts or use a suitable repository snapshot for long-term rebuilds. Refresh the base digest, OS lock, interpreter and wheel locks deliberately, then repeat the binary and integration checks. Nothing is fetched at container startup. No Python 2 package installation from PyPI is needed.
 
 ## Binary compatibility findings
 
@@ -60,7 +60,7 @@ No unresolved dependencies remain in that inventory. Wheel-private libraries are
 
 ## Media execution
 
-The audit encodes and decodes PNG, JPEG, TIFF, WebP, AVIF and JPEG 2000 through Pillow. FFmpeg encodes ten synthetic 64×48 RGB frames as MJPEG, muxes them with two seconds of mono 16 kHz PCM audio into AVI, and decodes the complete file. ffprobe verifies the codecs, dimensions and frame count; decoded audio matches the original PCM bytes exactly. This proves the selected encoder/muxer/decoder binaries work in the image. It does not measure camera/audio acquisition, sustained encoding throughput, seeking in client applications, synchronization, or the planned asset lifecycle.
+The audit encodes and decodes PNG, JPEG, TIFF, WebP, AVIF and JPEG 2000 through Pillow. FFmpeg encodes ten synthetic 64×48 RGB frames as MJPEG, muxes them with two seconds of mono 16 kHz PCM audio into AVI, and decodes the complete file. ffprobe verifies the codecs, dimensions and frame count; decoded audio matches the original PCM bytes exactly. This proves the selected encoder/muxer/decoder binaries work in the image. It does not measure camera/audio acquisition, sustained encoding throughput, seeking in client applications, synchronisation or the planned asset lifecycle.
 
 ## Comparison using the same harness
 
@@ -77,8 +77,8 @@ Both final runs use the same embedded Python sources and modern dependency lock,
 | Final API + agent resident memory | 89.7 MiB | 86.3 MiB |
 | Slow consumers disconnected | 1 | 1 |
 
-See the [maintained-base results](https://github.com/davesnowdon/nao-bridge/blob/48592c9b5c94b198d91661fc7a785a7cf0c824f9/experiments/runtime-ipc/results/inverted-linux-amd64.json), [legacy comparison](https://github.com/davesnowdon/nao-bridge/blob/48592c9b5c94b198d91661fc7a785a7cf0c824f9/experiments/runtime-ipc/results/legacy-comparison-linux-amd64.json), and [reproduction commands](https://github.com/davesnowdon/nao-bridge/blob/48592c9b5c94b198d91661fc7a785a7cf0c824f9/experiments/runtime-ipc/README.md#maintained-base-recipe). Their recorded source hashes match the archived experiment scripts. The original two result files remain historical evidence for commit `7060bff`; the new comparison avoids attributing those older measurements to modified scripts.
+See the [maintained-base results](https://github.com/davesnowdon/nao-bridge/blob/48592c9b5c94b198d91661fc7a785a7cf0c824f9/experiments/runtime-ipc/results/inverted-linux-amd64.json), [legacy comparison](https://github.com/davesnowdon/nao-bridge/blob/48592c9b5c94b198d91661fc7a785a7cf0c824f9/experiments/runtime-ipc/results/legacy-comparison-linux-amd64.json) and [reproduction commands](https://github.com/davesnowdon/nao-bridge/blob/48592c9b5c94b198d91661fc7a785a7cf0c824f9/experiments/runtime-ipc/README.md#maintained-base-recipe). Their recorded source hashes match the archived experiment scripts. The original two result files remain historical evidence for commit `7060bff`; the new comparison avoids attributing those older measurements to modified scripts.
 
 ## Remaining delivery gates
 
-Adoption selects the packaging direction; it does not mark increment 1A complete. Still required: real-robot callbacks and service cancellation/stop behavior, Apple Silicon amd64 emulation, production supervision/reconciliation and startup policy, real media acquisition and buffer ownership, application decoding/seeking, and prolonged combined load. A configured non-root environment now passes the local experiment; arbitrary UID/volume configurations and robot networking still need deployment validation. Preserve explicit unknown native outcomes and independent heartbeat/TTL enforcement under either recovery policy.
+Adoption selects the packaging direction; it does not mark increment 1A complete. Still required: real-robot callbacks and service cancellation/stop behaviour, Apple Silicon amd64 emulation, production supervision/reconciliation and startup policy, real media acquisition and buffer ownership, application decoding/seeking, and prolonged combined load. A configured non-root environment now passes the local experiment; arbitrary UID/volume configurations and robot networking still need deployment validation. Preserve explicit unknown native outcomes and independent heartbeat/TTL enforcement under either recovery policy.

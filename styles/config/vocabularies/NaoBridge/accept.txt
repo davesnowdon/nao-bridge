@@ -138,3 +138,7 @@ Dockerfile
 (?i)hardcoded
 (?i)durations
 (?i)computable
+(?i)finalisers?
+OpenAPI
+Linux
+UTF

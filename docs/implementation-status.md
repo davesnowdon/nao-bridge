@@ -16,7 +16,7 @@ speech, cancellation/stop and all head sensors; network delays interrupted the
 remaining checks. Full NAOqi 2.1 acceptance remains incomplete; controlled
 network-loss and Apple Silicon acceptance are explicitly deferred and do not
 block merging the increment-1 hardware findings. Software progression before those
-tests was explicitly authorized; fake/native-loopback results do not close the
+tests was explicitly authorised; fake/native-loopback results do not close the
 hardware gate.
 Every discovery response reports `hardware_verified: false`.
 
@@ -40,7 +40,7 @@ Every discovery response reports `hardware_verified: false`.
 - Bundled offline Swagger UI at `/docs`, with `/` redirect and locally served
   schemas and assets; requests work directly from the browser.
 - Replaced v1 entry points/docs; two-observer event examples, optional speech on
-  touch, and SDK-independent HTTP walkthrough/conformance runner.
+  touch and SDK-independent HTTP walkthrough/conformance runner.
 
 Motion, media, vocabulary activities, recordings/assets and server-side sequences
 remain unsupported. Their complete design and delivery order remain in the API
@@ -72,8 +72,8 @@ checks repeated on 18 November after the hardware fixes and review follow-up:
 | API SIGKILL/restart | New API instance starts empty; old IDs return 404, new sessions/work accepted, no replay |
 
 The native container suite runs with `--network none`, as the configured non-root
-user. Its local services simulate behavior; SDK marshaling, signal delivery,
-processes, sockets, HTTP and SSE are real. The five latency samples characterize
+user. Its local services simulate behaviour; SDK marshalling, signal delivery,
+processes, sockets, HTTP and SSE are real. The five latency samples characterise
 this local fixture run, not a robot-network SLA or a sustained soak benchmark.
 A repeat native run measured 12.63–15.32 ms for the same five-admission check.
 After the admission/recovery review fixes and packaging cleanup, both suites
@@ -162,8 +162,8 @@ gates below.
 2. Controlled network unplug/reconnect testing is deferred. NAO6 process-loss
    observations are already recorded: the surviving agent stopped speech during
    an API freeze, while killing the agent let speech finish naturally. The API
-   preserved uncertainty in both cases. Network-failure behavior and sustained
-   sample/event rates still require characterization.
+   preserved uncertainty in both cases. Network-failure behaviour and sustained
+   sample/event rates still require characterisation.
 3. Docker Desktop on Apple Silicon with the amd64 image remains unverified;
    acceptance is deferred until that host is available.
 4. Before advertising joint control, establish actual joint limits/couplings,

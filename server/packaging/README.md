@@ -4,7 +4,7 @@
 
 - `collect_legacy.py` runs under Python 2 in the pinned donor image. It copies the
   interpreter, standard library and their required private libraries, retains
-  package copyright notices, and writes a dependency manifest. Dependency lookup
+  package copyright notices and writes a dependency manifest. Dependency lookup
   excludes the donor's SDK search path. The superseded SDK, its SONAME aliases and
   donor C++/GCC runtimes are not copied; the maintained base supplies glibc,
   `libstdc++` and `libgcc_s`. The donor's `libcrypt` and `libnsl` are also excluded;

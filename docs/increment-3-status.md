@@ -12,7 +12,7 @@ The [NAO6 smoke results](hardware-results-nao6-2026-11-29.md) apply to PR #38 at
 | Demand-managed sonar, warm-up and stale/invalid handling | Native adapter, dedicated agent lane, HTTP lifecycle, shared sampling, sync/async SDK and conformance implemented | Both NAO6 ranges responded to a stationary obstacle and its removal |
 | Finite displacement/turn, speed mapping, priority stop | Native IPC, HTTP move operation, cancellation, locomotion/all-motion priority stop and both SDKs implemented | NAO6 forward displacement and priority locomotion stop observed. Turning and fault recovery remain open |
 | Odometry, origin changes and observation frames | Planar adapter, shared motion state, schemas, raw HTTP and typed SDK observations implemented | NAO6 reported valid before/after poses and a matching camera pose |
-| Threshold/hysteresis observations | Shared battery and sonar feed, per-subscription hysteresis, SSE schema and both SDKs implemented | Live source behavior pending |
+| Threshold/hysteresis observations | Shared battery and sonar feed, per-subscription hysteresis, SSE schema and both SDKs implemented | Live source behaviour pending |
 | Camera discovery and still capture | Native adapter, bounded RGB transfer, PNG assets, HTTP and both Python SDKs implemented | NAO6 top-camera still, checksum and odometry metadata passed |
 | Managed face observation | Owned native source, shared HTTP lifecycle, SSE and both Python SDKs implemented | Both firmware generations pending |
 | Owned velocity controls, independent expiry and controlled stop | Agent, private IPC, HTTP lifecycle, raw conformance and both Python SDKs implemented | Native hardware remains gated pending measured stop and expiry |
@@ -20,7 +20,7 @@ The [NAO6 smoke results](hardware-results-nao6-2026-11-29.md) apply to PR #38 at
 
 The passive adapter discovers native memory keys once per connection, then adds
 only available keys to the existing shared sensor batch. Missing keys and invalid
-values remain explicit nulls. `source` availability in the catalog is independent
+values remain explicit nulls. `source` availability in the catalogue is independent
 of fresh valid state. Acquisition timestamps do not establish native producer
 update times. The units, paths and limitations are in [http-api.md](http-api.md).
 
@@ -34,7 +34,7 @@ format, type checks, 410 server/integration tests and 47 client unit tests.
 processes, including the new readings through the SDK-independent HTTP scenario.
 The contract guard passed against the increment-2 branch. Tests cover absent and
 invalid discovery, alias preference, signed values, valid zero/false, invalid
-batches, per-reading failure without losing contacts, stale/disconnected catalogs,
+batches, per-reading failure without losing contacts, stale/disconnected catalogues,
 connection-adapter capture and both Python clients' metadata/state access.
 
 The separate sonar adapter passes 23 focused tests and a real pinned-SDK
@@ -57,7 +57,7 @@ including two additional expiry and malformed/stale-producer regressions. The ra
 HTTP scenario creates two observers, waits for usable readings, stops each in turn
 and checks the shared source lifetime. The native suite also exercises start,
 sampling and stop with all four ordinary command workers blocked. Physical sonar
-accuracy, actual initialization/update behavior and frame geometry remain unverified.
+accuracy, actual initialization/update behaviour and frame geometry remain unverified.
 
 The next native foundation adds finite displacement validation, discovered
 gait-frequency mapping, explicit awake/stiff/idle preconditions and controlled
@@ -78,13 +78,13 @@ The native priority lane fences in-flight operation IDs before applying the
 stop, then confirms native inactivity and the selected operation outcomes.
 All-motion stop also confirms the joint stop mechanism and any required
 joint holds. Unknown outcomes identify unresolved work. Hardware stop and
-hold behavior still require acceptance.
+hold behaviour still require acceptance.
 
 Contract 1.6.0 adds battery and sonar crossings. The first valid observation
 sets a baseline. Rules use inclusive enter/exit bounds and reset on invalid
 samples, gaps and sonar producer changes. Thresholds use shared samples and
 never start a sonar producer. Robot-free tests cover both crossing directions,
-source lifecycle, stale data, reconnect, and the Python clients.
+source lifecycle, stale data, reconnect and the Python clients.
 
 Contract 1.7.0 adds passive top/bottom camera discovery and finite PNG capture.
 The legacy adapter opens a uniquely named native subscription for each capture
@@ -93,7 +93,7 @@ until cleanup can proceed. One private RGB slot carries the frame outside the
 command JSON lane. Image publication uses the existing asset quota, retention,
 checksum and download semantics. Metadata identifies the frame and separates
 the read window from the native source clock. Hardware still needs to establish
-actual frame age, supported modes, and coexistence with another camera consumer.
+actual frame age, supported modes and coexistence with another camera consumer.
 
 Camera verification includes passive discovery, both full RGB sizes, preservation
 of a concurrent native subscriber, full-size private transfer with four ordinary
@@ -118,7 +118,7 @@ On physical NAO6 and NAOv5, face mode, event payloads, concurrent consumers and
 cleanup after sudden agent loss still need verification.
 
 The private velocity controller reuses the joint control sequence ledger, latest
-pending setpoint, and independent watchdog. Fixture input is a robot-frame
+pending setpoint and independent watchdog. Fixture input is a robot-frame
 planar target in m/s and rad/s. Expiry and authority loss request a controlled
 `stopMove` and confirm native inactivity. If an update is still in flight, the
 urgent stop leaves the outcome unknown. The agent attempts another stop on that
@@ -145,11 +145,11 @@ guard passed against the preceding contract and the PR #37 base.
 The [Wanderer example](../examples/wanderer/README.md) uses the public async
 SDK for bounded steps and maintains its own map and recent path. The terminal
 workflow exercises forward, side and turning moves, reports cancellation
-outcomes, and downloads checksummed PNGs with a pose and capture-time offset
+outcomes and downloads checksummed PNGs with a pose and capture-time offset
 when a matching pose is available. Its fixture tests also exercise a separate
 monitor client and deliberate resumption after reconnect.
 
-| Fixture outcome | Wanderer behavior |
+| Fixture outcome | Wanderer behaviour |
 | --- | --- |
 | Bumper press, nearby obstacle, missing or false foot contact, detected face, stale observation or operator stop | Cancel the current move and disarm repeat mode. |
 | Lost move acknowledgement or unconfirmed stop | Display the uncertainty and require acknowledgement with a fresh idle observation before accepting another drive command. The server retains ownership and recovery authority. |
@@ -165,7 +165,7 @@ Expected results and client decisions are in the
 [portable scenarios](../contracts/fixtures/scenarios.json).
 
 The physical exit gate remains open for NAO6 and NAOv5, including repeated
-stop measurements, sonar and bumper behavior while moving, odometry origin
+stop measurements, sonar and bumper behaviour while moving, odometry origin
 changes, camera/face concurrency and source cleanup. Revisit producer recovery
 after reconnect once native unsubscribe and ownership can be verified. Velocity
 operation stays disabled on physical hardware.

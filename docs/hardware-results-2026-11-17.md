@@ -1,4 +1,4 @@
-# First NAO6 hardware session — 17 November 2026
+# First NAO6 hardware session, 17 November 2026
 
 Follow-up: the cancellation blocker was fixed and retested on
 [18 November](hardware-results-2026-11-18.md). The report below preserves the
@@ -25,7 +25,7 @@ Discovery returned the firmware version but left the model field null.
 | Cleanup of cancelled speech | Failed: unresolved speech remained quarantined |
 | Front, middle and rear touch edges to two subscribers | Passed |
 | Remaining subscriber after deleting the other | Passed on a focused follow-up |
-| SSE reconnect reset and fresh touch afterward | Passed |
+| SSE reconnect reset and fresh touch afterwards | Passed |
 | Session renewal and cleanup without uncertain speech | Passed |
 | Whole-container restart | Passed: new instance, old IDs rejected, fresh speech accepted |
 | Eight simultaneous 10 Hz sensor streams with speech and renewal | Passed |
@@ -64,5 +64,5 @@ restart. Preserve uncertain outcomes until native completion is established.
 
 Raw reports, HTTP/SSE transcripts and session scripts remain in the ignored
 `hardware-results` directory. Physical network loss, agent-only process loss,
-API freeze, in-flight fault behavior and Apple Silicon remain unverified.
+API freeze, in-flight fault behaviour and Apple Silicon remain unverified.
 `hardware_verified` remains false; these results do not accept motion or media.

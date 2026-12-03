@@ -13,29 +13,29 @@ process runs the API and a thin Python 2 agent talks to the NAOqi SDK.
   Each state group reports the age and quality of its measurements. These reads
   work without a session.
 - **Sessions and operations.** A session is a renewable lease for the commands,
-  subscriptions, and ongoing activities your app starts. Apps can share the robot
+  subscriptions and ongoing activities your app starts. Apps can share the robot
   while the bridge prevents conflicting use of resources such as the same joints
   or speaker. A finite command returns an operation to follow through completion.
   HTTP 202 confirms acceptance. The operation reports success, failure,
-  cancellation, or an unknown outcome when confirmation is unavailable. Closing
+  cancellation or an unknown outcome when confirmation is unavailable. Closing
   or expiring a session initiates cleanup of its work.
 - **Events and observations.** SSE delivers live updates such as touch, speech
-  recognition, operation changes, and sampled state. A reconnect reports a gap
+  recognition, operation changes and sampled state. A reconnect reports a gap
   and sends current observations. Read retained operations to reconcile their
   outcomes after a gap. Active sources such as sonar and face detection have
   their own managed observers, which request data for the session to receive.
-- **Profiles, trajectories, and sequences.** A profile applies a named set of
+- **Profiles, trajectories and sequences.** A profile applies a named set of
   autonomy settings. A trajectory is a timed series of joint targets. A sequence
   is a finite script that can run actions in order or in parallel. The bridge
   executes the timing and coordinates cancellation. The app decides what to
-  capture, where to walk, or what to present.
-- **Recordings and assets.** Recordings capture samples, video, or microphone
+  capture, where to walk or what to present.
+- **Recordings and assets.** Recordings capture samples, video or microphone
   audio for a bounded time. Captures and recordings produce downloadable assets.
   Metadata includes completion status and a checksum. An optional Docker volume
   keeps the files across container replacement.
 
 The same [HTTP and SSE contract](contracts/README.md) serves Swagger, the Python
-SDK, and other clients. Read the [API coverage map](docs/api-coverage.md) for the
+SDK and other clients. Read the [API coverage map](docs/api-coverage.md) for the
 available routes, or the [release evidence](docs/release-readiness.md) for what has
 been verified on robot hardware.
 
@@ -86,7 +86,7 @@ Open <http://127.0.0.1:3000/docs>. Swagger UI and its assets are bundled. Expand
 an endpoint and click **Try it out**, then **Execute**. Swagger adds the
 `/api` prefix to its requests.
 
-1. Run `GET /robot` to see the robot identity, connection, and backend.
+1. Run `GET /robot` to see the robot identity, connection and backend.
 2. Open a session with `POST /sessions` and `{"name":"swagger-demo"}`. Copy its
    `id` into the **X-Session-ID** header field on the following requests. The
    default lease is 30 seconds. To keep it open while exploring, send
@@ -108,7 +108,7 @@ follow events as they arrive.
 ## Use the Python client
 
 The same workflow uses a Python context manager. The SDK opens the session on
-the first command or subscription, renews it, and closes it on context exit.
+the first command or subscription, renews it and closes it on context exit.
 `say()` waits for completion by default. Pass `wait=False` to get an operation
 handle right after acceptance.
 
@@ -140,12 +140,12 @@ entry points for three common v1 tasks.
 
 ## Examples
 
-- [Recorder](examples/recorder/README.md) captures measured joint poses, edits and
-  plays trajectories, and downloads sample and media recordings.
+- [Recorder](examples/recorder/README.md) captures measured joint poses; edits and
+  plays trajectories; and downloads sample and media recordings.
 - [Wanderer](examples/wanderer/README.md) reacts to live observations, takes
-  bounded steps, and saves photos alongside pose metadata.
+  bounded steps and saves photos alongside pose metadata.
 - [Presentation](examples/presentation/README.md) validates and runs a sequence
-  with speech, a gesture, and lights in parallel.
+  with speech, a gesture and lights in parallel.
 
 ## Container deployment
 
@@ -174,14 +174,14 @@ days' retention. Set `--asset-quota-bytes` / `NAO_BRIDGE_ASSET_QUOTA_BYTES` and
 `--asset-retention-seconds` / `NAO_BRIDGE_ASSET_RETENTION_SECONDS` as needed.
 `--asset-directory` / `NAO_BRIDGE_ASSET_DIR` chooses a writable directory; only one
 bridge process may own it. Local runs without a directory keep recording unavailable.
-Storage initialization failure disables recordings/assets while robot control
-continues. Existing finalized assets remain downloadable after a later write failure.
+Storage initialisation failure disables recordings/assets while robot control
+continues. Existing finalised assets remain downloadable after a later write failure.
 
 ### Run the native SDK fixture
 
 To exercise the SDK without a robot, append `--host 0.0.0.0 --backend native-fixture`
 after the image name in the [Docker command](#run-with-a-real-nao). The fixture registers local
-services and sends synthetic head, hand, and foot contact events through the SDK.
+services and sends synthetic head, hand and foot contact events through the SDK.
 `GET /api/robot` identifies this backend as `native-fixture`.
 
 ## Develop and verify
@@ -197,7 +197,7 @@ For a real robot, run the guided test against your running bridge:
 uv run --project server python scripts/hardware_acceptance.py
 ```
 
-It asks you to listen and touch the head sensors, runs the automated checks, and
+It asks you to listen and touch the head sensors, runs the automated checks and
 writes one report with results and available logs/metadata. See the
 [short test guide](docs/hardware-acceptance.md); no separate checklist is needed.
 

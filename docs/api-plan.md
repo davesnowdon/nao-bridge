@@ -2,39 +2,39 @@
 
 This plan records the original design targets from 6 November 2026. For the
 current API, use the [getting-started guide](../README.md#how-the-api-works),
-[coverage map](api-coverage.md), and [canonical contract](../contracts/README.md).
+[coverage map](api-coverage.md) and [canonical contract](../contracts/README.md).
 See the [release evidence](release-readiness.md) for hardware acceptance.
 
-Read alongside the [delivery plan](delivery-plan.md), [runtime design](runtime-design.md), [client contract guide](client-contract.md), and [research evidence](research-notes.md).
+Read alongside the [delivery plan](delivery-plan.md), [runtime design](runtime-design.md), [client contract guide](client-contract.md) and [research evidence](research-notes.md).
 
 ## 1. Product boundary
 
-NAO Bridge exposes a language-neutral HTTP/SSE API for observing and controlling one NAO. Python is its first client. Applications should learn robot concepts, not NAOqi proxy conventions, native task IDs, ALMemory keys, or FluentNao's execution machinery. A future Rust client for a Tauri Recorder must be implementable from the published contract without reading or running the Python client. Additional clients and a Tauri application are outside the four-increment implementation scope.
+NAO Bridge exposes a language-neutral HTTP/SSE API for observing and controlling one NAO. Python is its first client. Applications should learn robot concepts, not NAOqi proxy conventions, native task IDs, ALMemory keys or FluentNao's execution machinery. A future Rust client for a Tauri Recorder must be implementable from the published contract without reading or running the Python client. Additional clients and a Tauri application are outside the four-increment implementation scope.
 
 The three acceptance applications are:
 
-1. A pose and animation recorder: select joints, adjust stiffness, capture measured poses, use touch or voice to trigger recording, edit a timeline, and replay it reliably.
-2. A wanderer: read obstacles and odometry, react to touch and detections, move and stop, capture images, and maintain its own map and planner.
-3. A presentation: control autonomous behavior, coordinate speech, gestures, and lighting, and report what actually completed.
+1. A pose and animation recorder: select joints, adjust stiffness, capture measured poses, use touch or voice to trigger recording, edit a timeline and replay it reliably.
+2. A wanderer: read obstacles and odometry, react to touch and detections, move and stop, capture images and maintain its own map and planner.
+3. A presentation: control autonomous behaviour; coordinate speech, gestures and lighting; and report what actually completed.
 
 One bridge serves one robot; an application creates multiple clients for multiple robots. No central broker or fleet service is required.
 
-There is no v1 compatibility layer, old-client migration requirement, or FluentNao compatibility requirement. Replace existing code where that simplifies the design. Keep credits and licensing when reusing source.
+There is no v1 compatibility layer, old-client migration requirement or FluentNao compatibility requirement. Replace existing code where that simplifies the design. Keep credits and licensing when reusing source.
 
-The public surface covers common motion, sensing, expression, perception, and media tasks. It deliberately excludes generic NAOqi method invocation, arbitrary Python execution, arbitrary ALMemory reads/writes, footstep planning, whole-body optimization, low-level actuator access, robot administration, package installation, and a general scripting language. Cartesian manipulation and robot-hosted mapping/navigation are outside this plan. Add such capabilities only for a concrete application need, using the same domain vocabulary.
+The public surface covers common motion, sensing, expression, perception and media tasks. It deliberately excludes generic NAOqi method invocation, arbitrary Python execution, arbitrary ALMemory reads/writes, footstep planning, whole-body optimisation, low-level actuator access, robot administration, package installation and a general scripting language. Cartesian manipulation and robot-hosted mapping/navigation are outside this plan. Add such capabilities only for a concrete application need, using the same domain vocabulary.
 
 ## 2. Concepts and naming
 
 | Concept | Meaning |
 | --- | --- |
-| Robot | Identity, discovered hardware, connection, and supported capabilities. |
-| State | An observation with provenance, freshness, and connection generation. |
+| Robot | Identity, discovered hardware, connection and supported capabilities. |
+| State | An observation with provenance, freshness and connection generation. |
 | Command | A validated request to change the robot; finite commands create operations. |
 | Operation | The observable lifetime and outcome of a command. |
 | Session | A client's ownership and cleanup boundary; explicit over HTTP, optionally managed by an SDK. |
 | Subscription | A filtered SSE feed of events and optional sampled state. |
 | Activity | A managed ongoing producer, such as a speech listener or face observation. |
-| Asset | A downloadable recording, image, or uploaded audio file. |
+| Asset | A downloadable recording, image or uploaded audio file. |
 | Sequence | A finite, declarative composition of commands and delays. |
 
 Use domain nouns: `robot`, `motion`, `speech`, `sensors`, `vision`, `audio`, `lights`, `behaviors`, `autonomy`, `events`, `recordings`, and `sequences`. Use American spelling consistently in the new wire API and Python client. Native joint names are discovered identifiers, not a second command vocabulary.
@@ -46,32 +46,32 @@ Use domain nouns: `robot`, `motion`, `speech`, `sensors`, `vision`, `audio`, `li
 - The new root is `/api`. Publish `contract_version` in `/api/robot` and in the schema. It starts at `1.0.0` for this replacement contract; this is unrelated to the removed `/api/v1` routes.
 - Publish OpenAPI at `/api/openapi.json`, event and sequence payload schemas with it, and a human reference at `/docs`. All examples below omit the `/api` prefix.
 - JSON uses UTF-8 and `snake_case`. Resources are objects, collections are `{ "items": [...], "next_cursor": null }`. No redundant `success: true` wrappers.
-- Successful reads return 200. Resource creation returns 201 and `Location`; command acceptance returns 202, an Operation, and its `Location`. Deletion returns 204 after cleanup is confirmed; potentially slow stops use an operation instead.
-- Reject unknown request fields, nonfinite numbers, invalid combinations, and unsupported options. Never silently clamp a motion target or substitute a different behavior. Clients tolerate additive response fields.
+- Successful reads return 200. Resource creation returns 201 and `Location`; command acceptance returns 202, an Operation and its `Location`. Deletion returns 204 after cleanup is confirmed; potentially slow stops use an operation instead.
+- Reject unknown request fields, nonfinite numbers, invalid combinations and unsupported options. Never silently clamp a motion target or substitute a different behaviour. Clients tolerate additive response fields.
 - Versioned, language-neutral OpenAPI and JSON Schema documents are the canonical contract. Give every endpoint a stable unique `operationId` and every public payload a named schema. The modern API process serves and validates the public contract; Python classes are not an independent source of truth. The Python 2 robot agent validates only its small internal protocol and robot-side command constraints.
-- Paginate operation and asset history. Bound request sizes, sequence length, trajectory size, subscription count, recording size, and concurrent activities. Advertise limits in capabilities and return actionable limit errors.
+- Paginate operation and asset history. Bound request sizes, sequence length, trajectory size, subscription count, recording size and concurrent activities. Advertise limits in capabilities and return actionable limit errors.
 
-### Language-neutral behavior and evolution
+### Language-neutral behaviour and evolution
 
-The server implements domain defaults, validation, resource ownership, trajectory execution, and sequence scheduling for every caller. SDKs may add early validation and ergonomic helpers, but cannot supply otherwise-missing robot semantics. An OpenAPI `default` is documentation unless the server actually applies it; direct HTTP tests must verify omitted-field behavior.
+The server implements domain defaults, validation, resource ownership, trajectory execution and sequence scheduling for every caller. SDKs may add early validation and ergonomic helpers, but cannot supply otherwise-missing robot semantics. An OpenAPI `default` is documentation unless the server actually applies it; direct HTTP tests must verify omitted-field behaviour.
 
-Schemas define required versus optional fields, permitted null values, numeric bounds/units, timestamp precision, collection ordering, and explicit discriminator fields for event/action/result variants. Keep identifiers opaque strings. Use finite JSON numbers for measurements; integer counters are bounded to the exactly representable range 0–9007199254740991 unless a narrower range is specified. Unbounded counters, if needed, use a documented decimal-string representation. Avoid Python-specific serialization, coercion, object tags, or positional tuples masquerading as objects. The [client guide](client-contract.md) defines wire-level lifecycle and extension behavior.
+Schemas define required versus optional fields, permitted null values, numeric bounds/units, timestamp precision, collection ordering and explicit discriminator fields for event/action/result variants. Keep identifiers opaque strings. Use finite JSON numbers for measurements; integer counters are bounded to the exactly representable range 0–9007199254740991 unless a narrower range is specified. Unbounded counters, if needed, use a documented decimal-string representation. Avoid Python-specific serialisation, coercion, object tags or positional tuples masquerading as objects. The [client guide](client-contract.md) defines wire-level lifecycle and extension behaviour.
 
-Publish immutable contract bundles with the container/client release, including OpenAPI, referenced payload schemas, examples, and conformance fixtures. Contract version is independent of package/image version. Within a major version, minor releases may add endpoints, optional fields, request options, and explicitly extensible variants; patch releases must not change observable semantics. Removing/renaming fields, changing units/defaults or requiredness, changing nullability, changing lifecycle semantics, or extending a closed response enum requires a major version. Correcting implementation drift to match the published contract is a bug fix, with release notes for affected callers.
+Publish immutable contract bundles with the container/client release, including OpenAPI, referenced payload schemas, examples and conformance fixtures. Contract version is independent of package/image version. Within a major version, minor releases may add endpoints, optional fields, request options and explicitly extensible variants; patch releases must not change observable semantics. Removing/renaming fields, changing units/defaults or requiredness, changing nullability, changing lifecycle semantics or extending a closed response enum requires a major version. Correcting implementation drift to match the published contract is a bug fix, with release notes for affected callers.
 
-Clients check discovery before control, reject unsupported contract majors, and use capability discovery for optional features rather than assuming them from a version number. Closed lifecycle enums include operation states and state-quality values; unknown values are protocol errors, never guessed success. Event types and error codes are explicitly extensible: preserve unknown values and handle them generically. Unknown event types cannot trigger robot actions. Existing fields retain their meaning, and unknown response fields are tolerated. Requests still reject unknown fields, so clients must not send newer options without support evidence.
+Clients check discovery before control, reject unsupported contract majors and use capability discovery for optional features rather than assuming them from a version number. Closed lifecycle enums include operation states and state-quality values; unknown values are protocol errors, never guessed success. Event types and error codes are explicitly extensible: preserve unknown values and handle them generically. Unknown event types cannot trigger robot actions. Existing fields retain their meaning, and unknown response fields are tolerated. Requests still reject unknown fields, so clients must not send newer options without support evidence.
 
-This is a compatibility policy for future clients of the replacement API. It does not require supporting old `/api/v1`, existing FluentNao behavior, concurrent contract majors, or a new Rust client now.
+This is a compatibility policy for future clients of the replacement API. It does not require supporting old `/api/v1`, existing FluentNao behaviour, concurrent contract majors or a new Rust client now.
 
 ### Units and coordinates
 
-- Distances: meters. Rotations: radians. Duration: seconds. Velocity: meters/second and radians/second. RGB colors: `#rrggbb`. Volume, brightness, stiffness, hand openness, and speed fraction: 0–1.
+- Distances: meters. Rotations: radians. Duration: seconds. Velocity: meters/second and radians/second. RGB colours: `#rrggbb`. Volume, brightness, stiffness, hand openness and speed fraction: 0–1.
 - Joint metadata declares `unit: rad` or `unit: ratio`; hand actuators are ratios. Python offers an explicit `degrees(value)` conversion helper, not a mode that changes interpretation globally.
 - Joint targets are absolute. Relative movement of the base is explicit through `motion.move`; there is no implicit relative-joint mode.
 - Robot axes are x forward, y left, z up; positive yaw turns left. Coordinate-bearing data identifies its frame. Public frames are `robot`, `torso`, `odometry`, and discovered camera frames.
 - Odometry has an `origin_id` and `connection_generation`. It can drift and is not an application map. Reconnect or reset can change the origin; never stitch poses across origins silently.
-- Each command carries its own duration or speed option. No global duration, shared fluent job queue, or hidden persistent motion mode.
-- Public timestamps are UTC RFC 3339. Duration/expiry calculations use a monotonic clock. `source_time` is accompanied by its clock domain and is not assumed synchronized with bridge receipt time.
+- Each command carries its own duration or speed option. No global duration, shared fluent job queue or hidden persistent motion mode.
+- Public timestamps are UTC RFC 3339. Duration/expiry calculations use a monotonic clock. `source_time` is accompanied by its clock domain and is not assumed synchronised with bridge receipt time.
 - State/events also carry `bridge_time_ms` at emission and `sampled_bridge_time_ms` or `received_bridge_time_ms` at acquisition/receipt, scoped to `bridge_instance_id`. These are milliseconds since that API instance's monotonic origin. Clients can compare bridge-side intervals, but cannot subtract their own clock or infer network transit time. Keep agent/source clock domains separate and do not compare values across instance restarts.
 
 Common defaults are part of the contract, not whatever mutable defaults the native service happens to hold:
@@ -81,24 +81,24 @@ Common defaults are part of the contract, not whatever mutable defaults the nati
 | Direct joint/stiffness movement | Explicit duration; joints require positive duration, stiffness permits zero for immediate change. |
 | Posture speed / finite base speed | 0.4 / 0.3 of the discovered configured maximum; overrides must be in (0, 1]. The adapter must verify the supported native mapping. |
 | Speech | Plain text, `animated=False`, volume 0.5, rate multiplier 1.0; omitted language/voice use the discovered robot default. Native control markup is not accepted as ordinary text. |
-| Light transition | Duration 0 (immediate); explicitly specify color and/or brightness supported by the group. |
+| Light transition | Duration 0 (immediate); explicitly specify colour and/or brightness supported by the group. |
 | State freshness | Default `max_age_ms=250`; a refresh has a bounded deadline advertised by capabilities. |
 | Listener | Nonempty vocabulary and explicit language or discovered default; confidence threshold 0.5, pause during bridge output enabled. |
 | Recording | Explicit source and positive bounded duration; no unlimited recording. |
 
-If an explicit default is unsupported, return the capability error; do not silently substitute a different unit, speed, or feature. Increment gates may revise measured defaults before release, updating schemas and examples together.
+If an explicit default is unsupported, return the capability error; do not silently substitute a different unit, speed or feature. Increment gates may revise measured defaults before release, updating schemas and examples together.
 
 ### State and discovery
 
-`GET /robot` returns bridge build/contract version, `bridge_instance_id`, `agent_instance_id`, configured `robot_id`, observed robot name/model/NAOqi version, connection status, and `connection_generation`. A configured stable ID works even while the robot is offline. Connection states are `connecting`, `connected`, `disconnected`, and `faulted`; the HTTP service stays available during connection failure.
+`GET /robot` returns bridge build/contract version, `bridge_instance_id`, `agent_instance_id`, configured `robot_id`, observed robot name/model/NAOqi version, connection status and `connection_generation`. A configured stable ID works even while the robot is offline. Connection states are `connecting`, `connected`, `disconnected`, and `faulted`; the HTTP service stays available during connection failure.
 
-`GET /robot/capabilities` returns domain features, hardware identifiers, allowed settings/ranges, supported event types, sampling limits, media formats, and cancellation support. Each feature has `available`, `unsupported`, `unavailable`, or `unknown` status and a reason. Absence on a particular robot is not a successful no-op. Probe at connection time and refresh on reconnect; do not infer availability from the robot name alone.
+`GET /robot/capabilities` returns domain features, hardware identifiers, allowed settings/ranges, supported event types, sampling limits, media formats and cancellation support. Each feature has `available`, `unsupported`, `unavailable`, or `unknown` status and a reason. Absence on a particular robot is not a successful no-op. Probe at connection time and refresh on reconnect; do not infer availability from the robot name alone.
 
-`GET /state?include=joints,sensors,motion,autonomy` is the single state-read surface. Domain SDK helpers select groups on this route; there are no duplicate `/robot/state`, `/motion/state`, `/sensors/state`, `/lights/state`, or `/motion/odometry` routes. Joint positions/stiffness are in `joints`; motion status, posture, awake state, and odometry are in `motion`; other groups include `sensors`, `lights`, and `autonomy`. Discovery catalogs remain domain-specific.
+`GET /state?include=joints,sensors,motion,autonomy` is the single state-read surface. Domain SDK helpers select groups on this route; there are no duplicate `/robot/state`, `/motion/state`, `/sensors/state`, `/lights/state`, or `/motion/odometry` routes. Joint positions/stiffness are in `joints`; motion status, posture, awake state and odometry are in `motion`; other groups include `sensors`, `lights`, and `autonomy`. Discovery catalogues remain domain-specific.
 
-Each group has `value`, `sampled_at`, optional `source_time`, `age_ms`, and `quality` (`fresh`, `stale`, or `unavailable`). The envelope includes acquisition start/end times, monotonic timing, and connection generation. Missing readings are null with reasons, never fabricated zero values. `max_age_ms` classifies acceptable age. Default reads return the latest cached values immediately, with stale/unavailable status where necessary. Optional `wait_for_fresh_ms` waits up to a bounded deadline for the shared sampler's next suitable values; it never starts per-request native polling. The SDK's `require_fresh=True` rejects any remaining stale/partial result.
+Each group has `value`, `sampled_at`, optional `source_time`, `age_ms`, and `quality` (`fresh`, `stale`, or `unavailable`). The envelope includes acquisition start/end times, monotonic timing and connection generation. Missing readings are null with reasons, never fabricated zero values. `max_age_ms` classifies acceptable age. Default reads return the latest cached values immediately, with stale/unavailable status where necessary. Optional `wait_for_fresh_ms` waits up to a bounded deadline for the shared sampler's next suitable values; it never starts per-request native polling. The SDK's `require_fresh=True` rejects any remaining stale/partial result.
 
-A shared background sampler collects common joint/motion/sensor state, initially targeting 10 Hz, with a 20 Hz mode only if measured and advertised. Batch ALMemory reads where suitable and use service calls for other state. Track per-source age and acquisition skew; neither batching nor polling frequency makes observations atomic or guarantees a source updated. Slow reads cannot block independent sampling groups or control dispatch. Sonar, cameras, recognition, and other demand producers activate only when requested and are reference-counted; warming/unavailable sources remain explicit. Publish supported sampling rates and measure robot/IPC load before increasing them.
+A shared background sampler collects common joint/motion/sensor state, initially targeting 10 Hz, with a 20 Hz mode only if measured and advertised. Batch ALMemory reads where suitable and use service calls for other state. Track per-source age and acquisition skew; neither batching nor polling frequency makes observations atomic or guarantees a source updated. Slow reads cannot block independent sampling groups or control dispatch. Sonar, cameras, recognition and other demand producers activate only when requested and are reference-counted; warming/unavailable sources remain explicit. Publish supported sampling rates and measure robot/IPC load before increasing them.
 
 ### Errors
 
@@ -106,7 +106,7 @@ Use `{ "error": { "code", "message", "details", "retryable" }, "request_id" }`. 
 
 | HTTP | Codes and meaning |
 | --- | --- |
-| 400 | `invalid_request`: schema, units, names, or range validation. |
+| 400 | `invalid_request`: schema, units, names or range validation. |
 | 403 | `forbidden`: session mismatch. |
 | 404 / 410 | `not_found` / `expired`: unknown resource or known expired lease/history. |
 | 409 | `resource_busy`, `invalid_state`, `session_invalid`, `idempotency_conflict`. |
@@ -129,10 +129,10 @@ States: `accepted → running → succeeded | failed`; cancellation goes through
 
 - `GET /operations?status=running` and `GET /operations/{id}` inspect status. Optional `parent_id` filters the paginated collection to direct children of a sequence operation, retaining the same session and history rules; clients need not fetch each child separately.
 - `POST /operations/{id}/cancel` requests cancellation and returns the current Operation with 202. Repeated cancellation is idempotent; terminal operations return their unchanged result. Noncancellable work returns `unsupported`.
-- The adapter retains the originating service and native task handle. Native IDs never become public IDs. Waiting, completion, and cancellation are service-specific.
+- The adapter retains the originating service and native task handle. Native IDs never become public IDs. Waiting, completion and cancellation are service-specific.
 - HTTP commands always return promptly after acceptance. In Python, finite command methods default to `wait=True`, wait locally, and return the completed Operation; `wait=False` returns the accepted handle. Async methods have exactly the same semantics when awaited. Ongoing activity creation and velocity updates return immediately with their handle/status rather than waiting for expiry.
 - `operation.wait(timeout=...)` uses SSE with polling fallback. A client timeout raises `OperationTimeout` carrying the operation ID; it does not cancel the robot command. Failed/cancelled/unknown outcomes have distinct typed exceptions and retain the Operation for inspection.
-- Operation-creating and resource-creating POSTs accept optional `Idempotency-Key`, including recordings, listeners, and sessions. Within the documented scope, the same key/method/route/canonical JSON body returns the original result; a changed request returns 409. Canonicalization ignores object-key order/insignificant whitespace but does not insert defaults or coerce types: an omitted field and an explicitly supplied default are different requests. The SDK generates a key for these POSTs and retains the original request for retries. Keep keys and terminal operations for a documented bounded period (initial target: 15 minutes after completion), reject new ordinary-command keyed admissions before evicting unexpired keys, and publish limits. Session-history, cleanup and priority-stop retention exceptions are described below. Creation of a session is scoped to the bridge instance; other creation is session-scoped. Binary uploads compare declared metadata and content digest, not JSON. GET/renewal and ordered setpoint updates use their own semantics, not a generic mutation retry scheme. Clients use unique session-creation keys (for example UUIDs), since they share the bridge-instance scope. Deduplication does not survive bridge restart; the SDK must not automatically resubmit an uncertain command.
+- Operation-creating and resource-creating POSTs accept optional `Idempotency-Key`, including recordings, listeners and sessions. Within the documented scope, the same key/method/route/canonical JSON body returns the original result; a changed request returns 409. Canonicalization ignores object-key order/insignificant whitespace but does not insert defaults or coerce types: an omitted field and an explicitly supplied default are different requests. The SDK generates a key for these POSTs and retains the original request for retries. Keep keys and terminal operations for a documented bounded period (initial target: 15 minutes after completion), reject new ordinary-command keyed admissions before evicting unexpired keys, and publish limits. Session-history, cleanup and priority-stop retention exceptions are described below. Creation of a session is scoped to the bridge instance; other creation is session-scoped. Binary uploads compare declared metadata and content digest, not JSON. GET/renewal and ordered setpoint updates use their own semantics, not a generic mutation retry scheme. Clients use unique session-creation keys (for example UUIDs), since they share the bridge-instance scope. Deduplication does not survive bridge restart; the SDK must not automatically resubmit an uncertain command.
 - Resource reservation and operation registration happen before native dispatch. Where dispatch acknowledgement is lost, retain an `unknown` operation rather than claiming the command was rejected without effects.
 
 Sessions, operations, subscriptions, idempotency keys and unresolved resource ownership live only in API process memory. Restart creates a new bridge instance with empty state: prior IDs are unknown, and no work is restored or replayed. Missing history never proves robot completion or cancellation. The API may restart its agent while remaining alive; in that case its in-memory uncertainty and resource ownership remain available for explicit cleanup. No persistent operation journal or startup reconciliation of old operations is required.
@@ -153,19 +153,19 @@ Target lease: 30 seconds, renewed every 10 seconds. Responses advertise actual e
 
 Explicit renewal is intentional: a healthy observer/SSE connection does not establish that a control loop is healthy, and receiving server heartbeats does not establish application intent to retain control. One session may have several observers, and HTTP-only clients need the same ownership semantics. Renewal remains independent of stream callbacks; velocity and joint-setpoint controls have much shorter agent-enforced expiry.
 
-Resources include joint sets, locomotion, speech output, speech recognition configuration, light groups, tracking, camera modes, and autonomy configuration. Expand overlaps: a posture owns its affected joints and locomotion; walking reserves legs and any arms it controls; animated speech reserves the joints/lights it may animate. An installed behavior with unknown effects reserves all actuators conservatively.
+Resources include joint sets, locomotion, speech output, speech recognition configuration, light groups, tracking, camera modes and autonomy configuration. Expand overlaps: a posture owns its affected joints and locomotion; walking reserves legs and any arms it controls; animated speech reserves the joints/lights it may animate. An installed behaviour with unknown effects reserves all actuators conservatively.
 
 Commands acquire resources for their lifetime. Conflicting work returns `resource_busy` immediately; there is no implicit queue or cancellation. Use targeted replacement where supported, or explicit cancel/wait/start otherwise. Ongoing state changes such as stiffness and light settings hold their resource until changed or the owning session ends; interactive controls hold their declared joint set. This gives Recorder stable ownership between updates. No public advance-reservation field or endpoint is planned. Internal all-or-nothing command acquisition and whole-sequence reservations remain necessary.
 
 Session ownership permits subsequent commands from that session to use its reserved/configured resources. It does not permit two incompatible active commands to run together, even from the same client. Read-only state consumers do not acquire actuator ownership.
 
-Session close is itself a cleanup operation. It stops/holds interactive controls, stops owned activities, and attempts cancellation of owned work. It releases resources only when safe to do so; uncertain native work leaves a resource quarantined until reconciled. Cleanup reports failures instead of hiding them. Finite native motion may continue when the robot connection is lost.
+Session close is itself a cleanup operation. It stops/holds interactive controls, stops owned activities and attempts cancellation of owned work. It releases resources only when safe to do so; uncertain native work leaves a resource quarantined until reconciled. Cleanup reports failures instead of hiding them. Finite native motion may continue when the robot connection is lost.
 
-Reconciliation normally requires fresh service evidence that the affected activity stopped, for example after a confirmed priority stop and idle-state query. Elapsed time, a new client session, or a missing old task handle alone cannot clear quarantine. Expose the reason and unresolved resource in diagnostics.
+Reconciliation normally requires fresh service evidence that the affected activity stopped, for example after a confirmed priority stop and idle-state query. Elapsed time, a new client session or a missing old task handle alone cannot clear quarantine. Expose the reason and unresolved resource in diagnostics.
 
-`POST /sessions/{id}/revoke` is an explicit recovery action with mandatory `confirm: true` and a reason. It creates a recovery Operation: invalidate the old session, reject its future requests, fence queued work/updates at the agent, attempt cancellation/stop, and reconcile resources. Default `force_release: false` releases only confirmed resources. An explicit override with `force_release: true` may release unresolved ownership only after the agent acknowledges the new control generation and rejects old queued/in-flight dispatch attempts. If that fencing cannot be established, reject the override. Native tasks already running may still need physical/operator intervention; the result lists unresolved physical outcomes, records the override, and leaves original operations `unknown`. Releasing ownership never establishes physical safety or native success. Record the explicit action; no automatic recovery client invokes this override.
+`POST /sessions/{id}/revoke` is an explicit recovery action with mandatory `confirm: true` and a reason. It creates a recovery Operation: invalidate the old session, reject its future requests, fence queued work/updates at the agent, attempt cancellation/stop, and reconcile resources. Default `force_release: false` releases only confirmed resources. An explicit override with `force_release: true` may release unresolved ownership only after the agent acknowledges the new control generation and rejects old queued/in-flight dispatch attempts. If that fencing cannot be established, reject the override. Native tasks already running may still need physical/operator intervention; the result lists unresolved physical outcomes, records the override and leaves original operations `unknown`. Releasing ownership never establishes physical safety or native success. Record the explicit action; no automatic recovery client invokes this override.
 
-Do not automatically relax motors, stand, sit, or replay a pose on cleanup. Stiffness/pose/light settings remain as last applied; ownership ends. Autonomy restoration has its own explicit, guarded policy below. App shutdown is not evidence that it is safe to remove support from the robot.
+Do not automatically relax motors, stand, sit or replay a pose on cleanup. Stiffness/pose/light settings remain as last applied; ownership ends. Autonomy restoration has its own explicit, guarded policy below. App shutdown is not evidence that it is safe to remove support from the robot.
 
 ## 5. Public domain API
 
@@ -174,13 +174,13 @@ provides resource read-back. Managed activities return their resource status
 on stop. Finite command and session cleanup endpoints return Operations. The
 delivery column assigns the first increment that supplies the feature. The
 [API coverage map](api-coverage.md) links these domains to schemas, Python
-methods, events, and verification.
+methods, events and verification.
 
-### Robot, joints, and motion
+### Robot, joints and motion
 
 | HTTP surface | Python surface | Contract | Increment |
 | --- | --- | --- | --- |
-| `GET /robot`, `/robot/capabilities`, `/state` | `robot.info()`, `.capabilities()`, `.state(...)` | Identity, support, and fresh/stale state. | 1; groups expand later |
+| `GET /robot`, `/robot/capabilities`, `/state` | `robot.info()`, `.capabilities()`, `.state(...)` | Identity, support and fresh/stale state. | 1; groups expand later |
 | `GET /motion/joints` | `motion.joints()` | Names, unit, limits, chains, coupled joints, readable/writable status. | 2 |
 | `GET /state?include=joints,motion` | `motion.state(...)` | Measured and commanded positions kept separate, stiffness, awake/posture, motion status. | 2 |
 | `POST /motion/wake`, `/motion/rest` | `motion.wake()`, `.rest()` | Explicit robot transitions; no implicit wake in unrelated commands. | 2 |
@@ -190,7 +190,7 @@ methods, events, and verification.
 | `POST /motion/trajectory_runs` | `motion.play(trajectory)` | Validated timed pose data; one native trajectory submission. | 2 |
 | `GET /motion/postures`; `POST /motion/posture_changes` | `motion.postures()`, `.posture(name, speed=...)` | Discover postures separately from commands to move to them; speed fraction in (0, 1]. | 2 |
 | `POST /motion/moves` | `motion.move(x=..., y=..., yaw=..., speed=...)` | Finite displacement relative to robot pose at execution start; meters/radians. | 3 |
-| `PUT /motion/velocity` | `motion.set_velocity(x=..., y=..., yaw=..., ttl=...)` | Physical velocity setpoint with short expiry; never normalized joystick values. | 3 |
+| `PUT /motion/velocity` | `motion.set_velocity(x=..., y=..., yaw=..., ttl=...)` | Physical velocity setpoint with short expiry; never normalised joystick values. | 3 |
 | `POST /motion/stop` | `motion.stop(scope="locomotion")` | Priority stop, scope `locomotion` or `all`; reports confirmed/uncertain stop. | 1 diagnostic; 2–3 full |
 | `GET /state?include=motion` | `motion.odometry()` | Select planar pose, measured velocity, origin, timestamps and quality from motion state. | 3 |
 
@@ -204,22 +204,22 @@ Reject out-of-range/coupled-joint conflicts and invalid trajectories before disp
 
 Both setpoint routes use `control_id`, monotonic `sequence`, and `ttl`. Sequence zero creates an owned control Operation; subsequent PUTs update it and return the same Operation. A missing control with a nonzero sequence is rejected. Joint controls fix their joint set at creation; each update contains a full target for that set, avoiding ambiguous partial-update loss. Disjoint joint controls may coexist; locomotion has only one owner. Continuous controls do not create an operation per update.
 
-Pending setpoints use a bounded latest-value slot per control, not a FIFO that executes stale targets after the UI moves on. Validate every update before replacement; the agent checks generation, sequence, range, and remaining expiry again before native dispatch. Acknowledgement means accepted target, not reached target. Retain ended IDs for the session lifetime so late updates cannot reopen them. The SDK manages IDs/counters; a new control requires deliberate application action. Duplicate/out-of-order updates never extend expiry. Default TTL is 0.5 seconds, maximum 1 second, subject to the relevant hardware gate; session renewal does not renew a setpoint.
+Pending setpoints use a bounded latest-value slot per control, not a FIFO that executes stale targets after the UI moves on. Validate every update before replacement; the agent checks generation, sequence, range and remaining expiry again before native dispatch. Acknowledgement means accepted target, not reached target. Retain ended IDs for the session lifetime so late updates cannot reopen them. The SDK manages IDs/counters; a new control requires deliberate application action. Duplicate/out-of-order updates never extend expiry. Default TTL is 0.5 seconds, maximum 1 second, subject to the relevant hardware gate; session renewal does not renew a setpoint.
 
 Joint updates map to native nonblocking target setting with a speed fraction. On expiry/cancel, reject further targets and request a verified controlled hold of the owned joints, without removing stiffness or restoring an old pose. The adapter must establish the supported hold mechanism on each robot before advertising the control. If it cannot confirm the hold, report `unknown` and quarantine affected resources. Base-velocity expiry requests a controlled locomotion stop. Confirmed expiry completes with reason `joint_control_expired` or `velocity_expired`; explicit cancellation completes as `cancelled`. Neither control promises an instantaneous physical stop.
 
-Python supplies scoped `motion.joint_control(...)` and `motion.velocity(...)` helpers to manage IDs, refresh while active, and cancel on exit. Raw setters send one update only. Agent-side watchdogs run independently of HTTP/SSE, media, and ordinary command workers; loss of the modern API process/IPC heartbeat also triggers stop/hold attempts. Loss of the agent, entire container, or robot network cannot guarantee a physical stop. Default Wanderer examples use bounded finite moves. Enable continuous controls only after their measured expiry/stop gates pass.
+Python supplies scoped `motion.joint_control(...)` and `motion.velocity(...)` helpers to manage IDs, refresh while active and cancel on exit. Raw setters send one update only. Agent-side watchdogs run independently of HTTP/SSE, media and ordinary command workers; loss of the modern API process/IPC heartbeat also triggers stop/hold attempts. Loss of the agent, entire container or robot network cannot guarantee a physical stop. Default Wanderer examples use bounded finite moves. Enable continuous controls only after their measured expiry/stop gates pass.
 
 ### Trajectories and pose capture
 
 Recorder saves [portable trajectory JSON](../contracts/fixtures/trajectory.json).
 Capture filters fresh measured state to selected joints. Editing, selection,
-undo, keyframe naming, and animation libraries belong in the application.
+undo, keyframe naming and animation libraries belong in the application.
 The bridge validates the document and submits its full sparse joint timelines
 using native interpolation. Converting sampled recordings requires an explicit
 selection from a continuous segment. See the [joint and trajectory reference](http-api.md#absolute-joint-moves-and-trajectories).
 
-### Speech, sound, and lights
+### Speech, sound and lights
 
 | HTTP surface | Python surface | Contract | Increment |
 | --- | --- | --- | --- |
@@ -234,7 +234,7 @@ Speech and playback use the same output resource when the backend cannot mix the
 
 Default listener policy pauses recognition during bridge speech/playback, with an explicit opt-out. Pause/resume events make gaps visible. A scope in the Recorder example also pauses input actions during animation playback so a hand-touch event cannot unexpectedly relax a moving limb. Listening does not silently enable autonomous life or animated speech.
 
-Lights expose measured/read-back channel state where available, otherwise `quality: unavailable` plus the separately identified last requested setting. A successful fade command does not guarantee another robot subsystem will not change the LEDs later.
+Lights expose measured/read-back channel state where available, otherwise `quality: unavailable` plus the separately identified last requested setting. A successful fade command does not guarantee that another robot subsystem leaves the LEDs unchanged later.
 
 ### Sensors and perception
 
@@ -245,20 +245,20 @@ Lights expose measured/read-back channel state where available, otherwise `quali
 | `POST /vision/observers`; `GET /vision/observers/{id}`; `POST /vision/observers/{id}/stop` | `vision.observe(faces=True, people=False, landmarks=False)` | Explicit managed producer for common detections; requested camera/rate negotiated. | 3 faces; 4 people/landmarks |
 | `POST /vision/trackers`; `GET /vision/trackers/{id}`; `POST /vision/trackers/{id}/stop` | `vision.track(target="face")` | Optional head-only tracking; no implicit locomotion. | 4 |
 
-Sensor identifiers are stable names such as `sonar.left` and `touch.head.front`, with units/ranges in discovery. Sampling subscriptions include a requested rate; creation returns the accepted rate, bounds, and source readiness. Reject an unattainable rate unless the caller explicitly allows a lower rate. Sensor reads and sampling share one producer where possible. Sonar requires an explicit sensor observer; reads, SSE samples and recordings do not create producer demand. Observer ownership is session-scoped; stopping one preserves other observers and the last release unsubscribes the bridge’s native name. Shared readings remain ordinary state, with source readiness and individual validity separate from acquisition freshness.
+Sensor identifiers are stable names such as `sonar.left` and `touch.head.front`, with units/ranges in discovery. Sampling subscriptions include a requested rate; creation returns the accepted rate, bounds and source readiness. Reject an unattainable rate unless the caller explicitly allows a lower rate. Sensor reads and sampling share one producer where possible. Sonar requires an explicit sensor observer; reads, SSE samples and recordings do not create producer demand. Observer ownership is session-scoped; stopping one preserves other observers and the last release unsubscribes the bridge’s native name. Shared readings remain ordinary state, with source readiness and individual validity separate from acquisition freshness.
 
 Detections retain structured data: detection IDs scoped to the connection generation, timestamp, confidence if supplied, image bounds/angular location, camera/frame identity, and optional estimated position. Unsupported fields are absent; do not invent a 3D distance from a 2D face detection. Identity recognition/enrollment is outside this plan. Tracking reserves head joints, reports searching/tracking/lost states, and stops on expiry or cancellation.
 
 Events are notifications; they do not automatically start expensive face/people/landmark detection. Create an observer first. Subscription readiness reports inactive producers. Touch and other always-on source events need no separate activity. Detection activities reference-count shared native subscriptions, and incompatible camera/settings requests return clear conflicts.
 
-### Cameras, recordings, and assets
+### Cameras, recordings and assets
 
 | HTTP surface | Python surface | Contract | Increment |
 | --- | --- | --- | --- |
-| `GET /vision/cameras` | `vision.cameras()` | Camera names, resolutions, color formats, intrinsic/extrinsic metadata where available. | 3 |
+| `GET /vision/cameras` | `vision.cameras()` | Camera names, resolutions, colour formats, intrinsic/extrinsic metadata where available. | 3 |
 | `POST /vision/captures` | `vision.capture(camera="top", ...)` | Operation producing an image Asset and capture timestamps/metadata. | 3 |
 | `POST /vision/previews`; `GET /vision/previews/{id}`; `GET /vision/previews/{id}/content`; `POST /vision/previews/{id}/stop` | `vision.preview(...)`, `.get_preview(id)` | Managed JPEG multipart preview, latest frames and bounded rate. | 4 |
-| `POST /recordings`; `GET /recordings/{id}`; `POST /recordings/{id}/stop` | `recordings.start(source=..., duration=...)` | Bounded recording of joint/sensor samples, camera video, or microphone audio; returns Recording and operation ID. | 2 samples; 4 media |
+| `POST /recordings`; `GET /recordings/{id}`; `POST /recordings/{id}/stop` | `recordings.start(source=..., duration=...)` | Bounded recording of joint/sensor samples, camera video or microphone audio; returns Recording and operation ID. | 2 samples; 4 media |
 | `GET /assets`; `GET /assets/{id}`; `GET /assets/{id}/content`; `DELETE /assets/{id}` | `assets.list()`, `.get()`, `.download()`, `.delete()` | Typed metadata and binary download; recordings remain after session closure. | 2 samples; 3–4 media |
 | `POST /assets` | `assets.upload(file)` | Bounded audio upload with validated type/format; no robot paths or remote URL fetching. | 4 |
 
@@ -267,15 +267,15 @@ and sensor samples come from shared state acquisition independently of SSE
 viewer queues. The bridge marks partial results and preserves usable bytes.
 Media uses binary HTTP with separate capacity from commands and stop. Preview
 can skip frames and durable recording reports loss. Live bidirectional audio
-and sample-accurate synchronization between recordings are outside this scope.
+and sample-accurate synchronisation between recordings are outside this scope.
 See the [recording and asset reference](http-api.md#sample-recordings-and-retained-assets).
 
-Assets use opaque IDs and immutable finalized content. Reserve quota before
+Assets use opaque IDs and immutable finalised content. Reserve quota before
 accepting recordings and keep unexpired assets until explicit deletion or
 expiry. Active readers and playback pin the asset. A volume is optional and
 retains files across container replacement. See the [runtime design](runtime-design.md#recording-acquisition-and-asset-storage).
 
-### Autonomy and installed behaviors
+### Autonomy and installed behaviours
 
 | HTTP surface | Python surface | Contract | Increment |
 | --- | --- | --- | --- |
@@ -284,20 +284,20 @@ retains files across container replacement. See the [runtime design](runtime-des
 | `GET /behaviors`; `POST /behaviors/runs` | `behaviors.list()`, `.run(name)` | Run already-installed behavior/animation by discovered name; normal Operation/cancellation. | 4 |
 | `GET /motion/gestures`; `POST /motion/gesture_runs` | `motion.gestures()`, `.gesture(name, ...)` | Small built-in library, hardware requirements and affected resources declared. | 4 |
 
-Autonomous life state, individual autonomous abilities, animated speech, and speech-recognition expression are distinct settings. Discovery says which controls exist. `autonomy.configure` and profiles reserve affected resources before transitions that can stop other work. Preserve native fall/collision/thermal protections; do not equate disabling spontaneous behavior with disabling safeguards.
+Autonomous life state, individual autonomous abilities, animated speech and speech-recognition expression are distinct settings. Discovery says which controls exist. `autonomy.configure` and profiles reserve affected resources before transitions that can stop other work. Preserve native fall/collision/thermal protections; do not equate disabling spontaneous behaviour with disabling safeguards.
 
-Profiles are `manual` (Recorder), `presentation`, and `interactive`. They expand to documented settings supported by that robot, not a universal promise to freeze all behavior. `manual` and `presentation` request disabled life and supported spontaneous awareness/background/listening/speaking behaviors; `presentation` uses explicit scripted expression. `interactive` explicitly enables selected supported interaction abilities. The bridge adds no implicit wake, posture or stiffness calls; these are visible application steps. Native life transitions can stop activities or enable behavior that changes physical state, so inspect observations rather than promising pose/stiffness preservation across a life toggle. Never override a native safeguard state.
+Profiles are `manual` (Recorder), `presentation`, and `interactive`. They expand to documented settings supported by that robot, not a universal promise to freeze all behaviour. `manual` and `presentation` request disabled life and supported spontaneous awareness/background/listening/speaking behaviours; `presentation` uses explicit scripted expression. `interactive` explicitly enables selected supported interaction abilities. The bridge adds no implicit wake, posture or stiffness calls; these are visible application steps. Native life transitions can stop activities or enable behaviour that changes physical state, so inspect observations rather than promising pose/stiffness preservation across a life toggle. Never override a native safeguard state.
 
 Apply profiles strictly by default: validate required settings first and fail if unavailable. `allow_partial=True` requires an explicit caller choice and returns applied/skipped/failed settings. Backend changes may still partially fail after validation; report them and attempt rollback of only settings known to have changed. Never describe the operation as transactional.
 
-`restore_on_close` is explicit and defaults false. When true, save before-values and restore only settings still owned by that session, still equal to the value it applied, and on the same connection generation. External changes or lost connection make restoration skipped/unknown. Restoring a life state can itself cause robot activity; it is a caller choice, not silent context-manager behavior. Native speech options that are global internally are applied under the speech reservation and restored after the utterance if unchanged; this does not create a public global-settings API.
+`restore_on_close` is explicit and defaults false. When true, save before-values and restore only settings still owned by that session, still equal to the value it applied, and on the same connection generation. External changes or lost connection make restoration skipped/unknown. Restoring a life state can itself cause robot activity; it is a caller choice, not silent context-manager behaviour. Native speech options that are global internally are applied under the speech reservation and restored after the utterance if unchanged; this does not create a public global-settings API.
 
 ## 6. Events and sampled state over SSE
 
 ### Subscription lifecycle
 
-- `GET /events/types` lists documented normalized event types and their schemas/support.
-- `POST /events/subscriptions` creates a session-owned subscription with exact event names, optional entity filters, and sample requests. Returns 201 with its ID, accepted rates, producer readiness, queue limits, `replay_supported: false`, and `stream_url`.
+- `GET /events/types` lists documented normalised event types and their schemas/support.
+- `POST /events/subscriptions` creates a session-owned subscription with exact event names, optional entity filters and sample requests. Returns 201 with its ID, accepted rates, producer readiness, queue limits, `replay_supported: false`, and `stream_url`.
 - `GET /events/subscriptions/{id}` exposes status; `GET /events/subscriptions/{id}/stream` opens SSE; `DELETE /events/subscriptions/{id}` releases it. To change filters, create a replacement subscription before closing the original.
 - Subscriptions survive temporary stream disconnects while their session lease is valid. Only one active stream per subscription is allowed; two consumers create two subscriptions and independently receive matching events.
 - On stream attachment, establish bounded live-event collection, then emit `stream.ready`, fresh or explicitly stale/unavailable initial samples, and buffered events from that attachment. A reattachment also emits `stream.reset` before samples. Snapshot and events are not atomic; preserve acquisition/receipt times. Initial state does not fabricate historic touch edges.
@@ -325,7 +325,7 @@ data: {"id":"bridge-a:sub-b:42","type":"touch.changed","schema_version":"1.0","r
 
 The ID is opaque and scoped to a subscription, not a global ordering of physical robot events. Each envelope also carries relevant `operation_id` or activity ID when known. Keep payload types intact; do not convert arbitrary native data into strings.
 
-### Event catalog
+### Event catalogue
 
 | Type | Payload purpose | First increment |
 | --- | --- | --- |
@@ -339,24 +339,24 @@ The ID is opaque and scoped to a subscription, not a global ordering of physical
 | `sensor.threshold_changed` | Explicit configured sonar/battery threshold crossings with hysteresis. | 3 |
 | `vision.detections`, `vision.observer_changed` | Structured face/people/landmark detections and observer lifecycle. | 3–4 |
 | `vision.tracker_changed` | Searching, tracking, lost, stopped. | 4 |
-| `autonomy.changed`, `behavior.changed` | Observed autonomous/installed behavior state transitions. | 4 |
+| `autonomy.changed`, `behavior.changed` | Observed autonomous/installed behaviour state transitions. | 4 |
 | `recording.changed`, `asset.created` | Recording lifecycle and completed/partial asset availability. | 2 samples; 3–4 media |
 
 Thresholds are optional subscription fields: sensor, enter/exit values, and comparison direction. Validate hysteresis and report both crossings; otherwise clients derive policy from sampled sensors. A sonar threshold is an observation aid, not a collision-prevention guarantee.
 
-### Reconnect, gaps, and pressure
+### Reconnect, gaps and pressure
 
 The first contract has no event-history replay or replay cursor retention. `Last-Event-ID`, if sent by a generic SSE implementation, does not request replay: the server returns `stream.ready` with `replay_supported: false` and `stream.reset` before current samples. Every reattachment to an existing subscription reports a gap, even if no missed event is known. Detached subscriptions do not accumulate historic events. Brief startup buffering on an attached stream is delivery coordination, not a replay log.
 
-Slow consumers get coalesced `state.sample` updates with `skipped_samples`. Discrete events must not silently disappear: on queue overflow, close the stream, record the reason, and return a reset on reattachment. If a final reset frame cannot be sent, the client's connection-loss notification still declares continuity lost. A bridge restart or session expiry removes the subscription; 404/410 requires an explicit client gap notification and a new subscription/session as appropriate. A fresh sample cannot recover a missed button press, spoken word, or other transient event.
+Slow consumers get coalesced `state.sample` updates with `skipped_samples`. Discrete events must not silently disappear: on queue overflow, close the stream, record the reason and return a reset on reattachment. If a final reset frame cannot be sent, the client's connection-loss notification still declares continuity lost. A bridge restart or session expiry removes the subscription; 404/410 requires an explicit client gap notification and a new subscription/session as appropriate. A fresh sample cannot recover a missed button press, spoken word or other transient event.
 
-Advertise numeric capacity in capabilities. Initial targets, to validate in increment 1: `max_sse_streams=8`, `max_sse_streams_per_session=4`, `max_subscriptions=16`, and per-stream discrete queues bounded by both 256 events and 256 KiB. Include initial-event buffering in these bounds. Reject excess admission with 429 while retaining command/stop capacity. An async server need not allocate a thread per stream, but streams still consume connections, memory, and processing time. Ship measured limits rather than an unspecified promise of being bounded.
+Advertise numeric capacity in capabilities. Initial targets, to validate in increment 1: `max_sse_streams=8`, `max_sse_streams_per_session=4`, `max_subscriptions=16`, and per-stream discrete queues bounded by both 256 events and 256 KiB. Include initial-event buffering in these bounds. Reject excess admission with 429 while retaining command/stop capacity. An async server need not allocate a thread per stream, but streams still consume connections, memory and processing time. Ship measured limits rather than an unspecified promise of being bounded.
 
 Clients retain bounded ID deduplication, handle reset before delivering new samples to application logic, and ignore stale action triggers. The SDK reconnects with bounded exponential backoff/jitter while the session remains valid. Operation waiting reconciles through GET while history is retained; missing history is not success. Use server-side recordings for retained sample/media data. Each robot has independent clocks; no global timestamp ordering is implied. Historical event replay is deferred beyond these four increments.
 
 ## 7. Sequence composition and Python ergonomics
 
-Provide `Nao` and `AsyncNao` with identical namespaces, arguments, result models, and errors. Avoid `async_` variants mixed into one object. Both support context management; the async client uses tasks, the sync client a managed renewal/reader worker. Closing joins/cancels those workers and reports cleanup failures.
+Provide `Nao` and `AsyncNao` with identical namespaces, arguments, result models and errors. Avoid `async_` variants mixed into one object. Both support context management; the async client uses tasks, the sync client a managed renewal/reader worker. Closing joins/cancels those workers and reports cleanup failures.
 
 ```python
 from nao_bridge_client import Nao, degrees
@@ -370,7 +370,7 @@ with Nao("http://localhost:3000") as nao:
     operation.wait(timeout=20)
 ```
 
-Capability checks and errors are typed; returned values are domain models rather than transport envelopes. Session IDs, idempotency keys, lease renewal, SSE parsing, and cancellation plumbing are handled by the SDK. Users still choose control state and react to unknown outcomes explicitly.
+Capability checks and errors are typed; returned values are domain models rather than transport envelopes. Session IDs, idempotency keys, lease renewal, SSE parsing and cancellation plumbing are handled by the SDK. Users still choose control state and react to unknown outcomes explicitly.
 
 `nao.events.subscribe(...)` returns a context-managed iterable; the async equivalent is an async context manager and async iterator. Activities and preview/velocity helpers also offer context management. Callback registration is optional convenience over iteration; execute callbacks away from transport readers, with bounded queues and visible handler errors. Never let a slow user callback block renewal or stop.
 
@@ -391,39 +391,39 @@ script = sequence(
 operation = nao.sequences.run(script, wait=False)
 ```
 
-`POST /sequences/validate` returns normalized actions, required capabilities/resources, and diagnostics without robot side effects. `POST /sequences/runs` creates an Operation. `GET /sequences/schema` exposes the portable JSON schema. SDK equivalents are `sequences.validate`, `.run`, and `.schema`.
+`POST /sequences/validate` returns normalised actions, required capabilities/resources, and diagnostics without robot side effects. `POST /sequences/runs` creates an Operation. `GET /sequences/schema` exposes the portable JSON schema. SDK equivalents are `sequences.validate`, `.run`, and `.schema`.
 
 Validation also returns per-step resource usage and a relative resource timeline, plus estimated duration where computable. Unknown durations/offsets are explicitly unknown, not zero; native speech/behavior completion cannot be predicted exactly. Estimates support UI previews, not dispatch guarantees or early resource release. The run still reserves its full required resource set.
 
-The grammar contains supported finite commands, `delay`, `sequence`, and `parallel`; no code, branching, event loops, indefinite velocity, open-ended activities, arbitrary HTTP, or unbounded repetition. Joint timelines are the trajectory format, not an alternative sequence clock. Serialize builder output to ordinary JSON with its own `schema_version`.
+The grammar contains supported finite commands, `delay`, `sequence`, and `parallel`; no code, branching, event loops, indefinite velocity, open-ended activities, arbitrary HTTP or unbounded repetition. Joint timelines are the trajectory format, not an alternative sequence clock. Serialise builder output to ordinary JSON with its own `schema_version`.
 
-Bounded repetition can be expanded into ordinary steps under the existing total-step, depth, and duration limits. A dedicated wire `repeat` node and per-step `on_failure: continue` are deferred. Skipping an optional action during capability-aware script construction is different from continuing after an uncertain native failure; the latter needs explicit parent-result and resource-release semantics before it is added.
+Bounded repetition can be expanded into ordinary steps under the existing total-step, depth and duration limits. A dedicated wire `repeat` node and per-step `on_failure: continue` are deferred. Skipping an optional action during capability-aware script construction is different from continuing after an uncertain native failure; the latter needs explicit parent-result and resource-release semantics before it is added.
 
 Validate the entire sequence and resource conflicts before starting. Reserve its required resources for the run; execute child commands under that reservation. Parallel children must not overlap incompatible resources. Default policy is fail-fast: stop pending children, request cancellation of running siblings, and report partial effects. No rollback promise. Parent cancellation propagates, but the parent cannot become cancelled until stop outcomes are known. Retain child IDs/results and the failing action path.
 
 Implement execution with structured asyncio tasks/task groups, retaining operation records as the observable execution history. Cancelling an asyncio task does not cancel an already-dispatched NAOqi call: child cleanup must request native cancellation and preserve confirmed/unknown outcomes before releasing reservations or completing the parent. A vanished task tree is not evidence that the robot stopped.
 
-Joint trajectories use native timing. Parallel speech/light/motion actions start as close together as backend dispatch permits, with observed start times in results; they are not sample-accurate audiovisual synchronization. Applications needing word/phoneme alignment require a separate, evidence-backed feature.
+Joint trajectories use native timing. Parallel speech/light/motion actions start as close together as backend dispatch permits, with observed start times in results; they are not sample-accurate audiovisual synchronisation. Applications needing word/phoneme alignment require a separate, evidence-backed feature.
 
 ## 8. Implementation structure and deployment
 
-Use two supervised processes in one container: a thin Python 2 NAOqi agent and a modern API process. Modern Python with ASGI is the preferred API runtime, subject to increment 1A packaging/concurrency proof; Rust is a fallback if that proof fails or measured constraints justify it. The [runtime design](runtime-design.md) defines responsibilities, internal protocol, crash behavior, language tradeoffs, and the rationale for retaining HTTP/SSE.
+Use two supervised processes in one container: a thin Python 2 NAOqi agent and a modern API process. Modern Python with ASGI is the preferred API runtime, subject to increment 1A packaging/concurrency proof; Rust is a fallback if that proof fails or measured constraints justify it. The [runtime design](runtime-design.md) defines responsibilities, internal protocol, crash behaviour, language tradeoffs and the rationale for retaining HTTP/SSE.
 
-The modern process owns public HTTP/SSE, schemas, sessions, resource arbitration, operations, sequence scheduling, state cache, and recordings/assets. The agent alone owns native SDK connections, callbacks, native handles, common sampling acquisition, last-moment dispatch validation, and expiry/stop enforcement independent of API health. Bulk media cannot block their bounded control channel. Public schemas remain language-neutral regardless of API implementation language.
+The modern process owns public HTTP/SSE, schemas, sessions, resource arbitration, operations, sequence scheduling, state cache and recordings/assets. The agent alone owns native SDK connections, callbacks, native handles, common sampling acquisition, last-moment dispatch validation and expiry/stop enforcement independent of API health. Bulk media cannot block their bounded control channel. Public schemas remain language-neutral regardless of API implementation language.
 
 On robot/agent loss, keep diagnostics available, mark uncertain operations unknown, invalidate old control generations/sessions, and reconcile native handles before permitting affected work. API restart must also fence its former control generation at the agent before enabling new commands. Rebuild capabilities/state after reconnect; never continue scripts or restore actuator setpoints automatically.
 
 Use one container per robot with its robot address, stable ID, callback address
-where needed, and numeric resource limits. Mount an asset volume when files
+where needed and numeric resource limits. Mount an asset volume when files
 need to outlive the container. The modern API serves HTTP/SSE in the same image
 as the private pinned Python 2 and NAOqi bundle. See the [container instructions](../README.md#run-with-a-real-nao).
 
-Browser apps can connect from any origin without per-application bridge configuration. Serve permissive CORS responses for requests and errors, handle preflight, and expose response headers used by clients. Browser SSE clients use fetch streaming to send the session header. The bundled API explorer runs from the bridge origin without additional setup.
+Browser apps can connect from any origin without per-application bridge configuration. Serve permissive CORS responses for requests and errors, handle preflight and expose response headers used by clients. Browser SSE clients use fetch streaming to send the session header. The bundled API explorer runs from the bridge origin without additional setup.
 
-Expose `/health/live` for the API process and `/health/ready` for agent/connection/callback readiness. Record structured logs with request, operation, session, robot, process-instance, and connection IDs; expose bounded diagnostic counters for active streams, native subscriptions, queue loss, IPC pressure, stop latency, and reconnects through `GET /robot/diagnostics`. Avoid logging media, speech text or full event payloads by default.
+Expose `/health/live` for the API process and `/health/ready` for agent/connection/callback readiness. Record structured logs with request, operation, session, robot, process-instance and connection IDs; expose bounded diagnostic counters for active streams, native subscriptions, queue loss, IPC pressure, stop latency and reconnects through `GET /robot/diagnostics`. Avoid logging media, speech text or full event payloads by default.
 
 ## 9. Completion standard
 
-The full plan is complete only when every in-scope surface has matching HTTP schema, sync/async client support, examples, documented capability behavior, and integration coverage; the four delivery gates define the actual release evidence. A simulator or fake backend proves contracts and failure handling, not physical behavior. Recorder, Wanderer, and the presentation must work using only the public API, without raw NAOqi or private imports. Direct HTTP/SSE conformance scenarios must demonstrate the same workflows without importing the Python SDK. The published contract, client guide, and fixtures must be sufficient to implement another client independently; no additional language client is required for this release.
+The full plan is complete only when every in-scope surface has matching HTTP schema, sync/async client support, examples, documented capability behaviour and integration coverage; the four delivery gates define the actual release evidence. A simulator or fake backend proves contracts and failure handling, not physical behaviour. Recorder, Wanderer and the presentation must work using only the public API, without raw NAOqi or private imports. Direct HTTP/SSE conformance scenarios must demonstrate the same workflows without importing the Python SDK. The published contract, client guide and fixtures must be sufficient to implement another client independently; no additional language client is required for this release.
 
-As each domain is implemented, move its detailed HTTP/event contracts and examples into living domain references generated or checked against the authoritative schemas. Keep this file focused on design decisions, boundaries, and links to delivered references; do not maintain competing copies of endpoint documentation. Record changes of decision explicitly during the four increments.
+As each domain is implemented, move its detailed HTTP/event contracts and examples into living domain references generated or checked against the authoritative schemas. Keep this file focused on design decisions, boundaries and links to delivered references; do not maintain competing copies of endpoint documentation. Record changes of decision explicitly during the four increments.

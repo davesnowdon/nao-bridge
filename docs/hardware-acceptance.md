@@ -14,7 +14,7 @@ other sessions.
 
 You do not need to fill in a checklist, copy IDs or collect logs. The script creates
 a new directory under `hardware-results/` and prints the path to **report.md** at
-the end. That report contains the result of every check, your physical observations,
+the end. That report contains the result of every check, your physical observations
 and available robot/version/host/image details. Detailed HTTP/SSE evidence and
 machine-readable results are saved alongside it. If the matching local Docker
 container is accessible, its image details and logs are collected automatically;
@@ -55,7 +55,7 @@ Ctrl-C ends the run and attempts session cleanup; any cleanup failure is include
 An uncertain command is not automatically retried.
 
 Session renewal retries transient transport failures only within the last confirmed
-lease. Expiry, an invalid session, or a changed identity ends the run; renewal never
+lease. Expiry, an invalid session or a changed identity ends the run; renewal never
 creates a replacement session or retries a speech command.
 
 Each touch step allows three minutes. Incidental touches on other sensors remain
@@ -66,8 +66,8 @@ requires a complete press followed by a release within the same three-minute win
 **PASS** means the selected checks passed, including the requested physical
 observations. **FAIL** includes the error or negative observation. **INCOMPLETE**
 means a required observation was skipped. Untested checks are explicitly listed.
-Exit codes are 0 for pass, 1 for failure, and 2 for incomplete. This is a result for
-the tested speech/touch scope, not a claim about motion, media, or every failure
+Exit codes are 0 for pass, 1 for failure and 2 for incomplete. This is a result for
+the tested speech/touch scope, not a claim about motion, media or every failure
 mode. The report does not turn an HTTP cancellation response into proof of physical
 stop; that is why the few listening questions remain.
 
@@ -98,12 +98,12 @@ uv run --project server python scripts/hardware_acceptance.py --hand-foot-only
 
 The four prompts cover the back of each hand and the front of each foot bumper.
 Hold each contact for about two seconds. The report checks press and release in
-fresh state and two SSE subscriptions. This mode uses only discovery, state reads,
-and session and subscription requests.
+fresh state and two SSE subscriptions. This mode uses only discovery, state reads and
+requests for sessions and subscriptions.
 
 To test the stacked changes in order, use this runner from the increment-4
 checkout and pass the URL of the bridge built from the increment-2 candidate.
-The focused mode has been rehearsed against that candidate's sensor catalog.
+The focused mode has been rehearsed against that candidate's sensor catalogue.
 
 To include those checks in the full guided run:
 
@@ -122,7 +122,7 @@ uv run --project server python scripts/hardware_acceptance.py --sample-timing
 
 This mode automatically collects ten seconds of SSE samples. The report
 records the accepted rate, frame rate on the bridge clock, and
-coalesced frames. For sensors, joints, and motion, it counts each fresh
+coalesced frames. For sensors, joints and motion, it counts each fresh
 acquisition timestamp once and reports the observed rate and p95 sample age.
 The skew measurement uses the span between acquisition start timestamps in
 frames where all three groups were fresh. These are bridge acquisition times.

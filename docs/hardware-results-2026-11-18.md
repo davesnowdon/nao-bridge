@@ -1,4 +1,4 @@
-# NAO6 cancellation fix and hardware tests — 18 November 2026
+# NAO6 cancellation fix and hardware tests, 18 November 2026
 
 The cancellation blocker from [17 November](hardware-results-2026-11-17.md) is
 resolved on the tested NAO6 running NAOqi **2.8.7.4**. Speech, touch, cancellation,
@@ -30,12 +30,12 @@ ensure the new qi libraries are loaded and the modern API has no legacy mappings
 The wheel's license and metadata are retained. See the
 [packaging inputs](../server/packaging/README.md).
 
-The bridge also needed to recognize that a cancelled qi future raises from
+The bridge also needed to recognise that a cancelled qi future raises from
 `value()`: `isCanceled()` establishes the known outcome. Generic native errors
 still produce `unknown`. The bounded `stopAll` wait is now one second; even if
 that reply times out, a confirmed cancelled speech future can establish completion.
 Three regression cases failed before the fix; all six cancellation/error variants
-pass afterward.
+pass afterwards.
 
 ## Hardware results
 
@@ -105,7 +105,7 @@ all native event paths are interchangeable.
 - One unplanned native sampling timeout occurred between runs, followed by
   connection/discovery timeouts and automatic recovery. One optional robot-name
   lookup remained null until the next discovery. Touch/load/client tests passed
-  afterward. This is an observed transient, not a controlled network-loss test
+  afterwards. This is an observed transient, not a controlled network-loss test
   or a demonstrated root cause.
 - The first API-freeze helper refused an ambiguous process selection before
   injecting a fault. Its speech was cancelled and cleanup confirmed; the corrected

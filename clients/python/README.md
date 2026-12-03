@@ -35,7 +35,7 @@ asyncio.run(main())
 
 ## Available helpers
 
-| Helper | Behavior |
+| Helper | Behaviour |
 | --- | --- |
 | `robot.info()`, `robot.capabilities()` | Discovery without creating a session |
 | `robot.state(include=..., require_fresh=True)` | Shared observations; raises `StaleState` for stale/unavailable requested groups |
@@ -58,9 +58,9 @@ asyncio.run(main())
 | `motion.set_velocity(...)`, `motion.velocity(...)` | One-shot or scoped robot-frame velocity leases with controlled stop |
 | `autonomy.profiles()`, `.apply(...)` | Inspect and apply bridge presets, with explicit partial application or restoration options |
 | `autonomy.configure(...)`, `.state(...)` | Set individual discovered autonomy controls and read observed values |
-| `lights.groups()`, `.set(...)` | Discover light groups and apply color or brightness transitions |
+| `lights.groups()`, `.set(...)` | Discover light groups and apply colour or brightness transitions |
 | `sequences.validate(script)`, `.run(script)` | Preflight and run a finite script with ordered or parallel steps |
-| `recordings.samples(...)`, `.camera(...)`, `.microphone(...)` | Start bounded recordings and track their finalization |
+| `recordings.samples(...)`, `.camera(...)`, `.microphone(...)` | Start bounded recordings and track their finalisation |
 | `assets.download(...)`, `audio.play(...)` | Verify and save retained assets or play a WAV asset on the robot |
 | `operations.get(id)`, `operations.list(...)` | Retained operation history for this session |
 | `operation.refresh()`, `.wait(timeout=...)`, `.cancel(wait=...)` | Authoritative status, bounded local wait, explicit cancellation |
@@ -90,7 +90,7 @@ with Nao() as nao:
         print(reading["reason"])
 ```
 
-Async methods return the same objects. Catalog `state_path` is a list of literal
+Async methods return the same objects. Catalogue `state_path` is a list of literal
 keys relative to the group value, including IDs containing dots; `source` describes
 native discovery while `state` describes latest reading availability. Keep the
 state's connection generation and acquisition window when combining observations.
@@ -202,13 +202,13 @@ failure is visible through `control.error`, the next update and scope exit. If
 application code is already failing, its exception is preserved. Client closure
 also closes still-open scopes. Each scope is single-use, even after reopening the client.
 
-A lost/late acknowledgement, elapsed local TTL, lost session, or ended server
+A lost/late acknowledgement, elapsed local TTL, lost session or ended server
 operation stops renewal. The helper attempts cancellation of the known operation;
 it never creates a replacement control/session or automatically retries a PUT.
 An interrupted initial request may have created a control before its operation ID
 arrives. Without that ID the helper cannot confirm targeted cancellation; it reports
 uncertainty and relies on server TTL or explicit session cleanup. Loss of the native
-agent/container/network can still leave physical behavior uncertain.
+agent/container/network can still leave physical behaviour uncertain.
 
 For a single update, use the raw setter:
 
@@ -241,7 +241,7 @@ Velocity scopes manage the control ID, sequence, refresh and cancellation.
 Each setpoint is a complete target in robot-frame m/s and rad/s. The raw
 `motion.set_velocity(...)` sends one update, returning an operation handle.
 Use the same control ID and a greater sequence to update it. The scope's
-operation reports expiry, controlled stop, or an unknown result. A lost
+operation reports expiry, controlled stop or an unknown result. A lost
 acknowledgement raises `BridgeError` with code `control_outcome_unknown`.
 With `AsyncNao` use `async with nao.motion.velocity(...)` and await updates.
 Check capabilities first. Physical velocity remains gated.
@@ -249,8 +249,8 @@ Check capabilities first. Physical velocity remains gated.
 ## Vocabulary listeners
 
 Check `robot.capabilities().features["speech.listeners"]` and the `recognition`
-catalog for supported languages. Listen returns an activity handle immediately;
-it does not wait for the recognizer to become ready. Omitted options use server
+catalogue for supported languages. Listen returns an activity handle immediately;
+it does not wait for the recogniser to become ready. Omitted options use server
 defaults, including pausing recognition during bridge speech output.
 
 ```python
@@ -292,7 +292,7 @@ Creation/stop have retained idempotency keys. After an ambiguous creation, expli
 retry its original request and use `speech.get_listener(result["id"])` to recover a
 handle. PATCH has no automatic retry: refresh after a lost response to inspect the
 accepted configuration. `speech.listener_changed` and `speech.recognized` payloads
-are validated by the SSE reader. Filter recognized events by listener ID in the
+are validated by the SSE reader. Filter recognised events by listener ID in the
 application; listener creation itself does not create an event subscription.
 
 ## Camera stills
@@ -308,7 +308,7 @@ with Nao("http://localhost:3000") as nao:
     print(asset.metadata["frame"], asset.metadata["acquisition"])
 ```
 
-Check `robot.capabilities().features["vision.captures"]` and the camera catalog
+Check `robot.capabilities().features["vision.captures"]` and the camera catalogue
 before capture. The defaults are top camera and 320×240. Capture waits for a
 completed asset by default. Use `wait=False` to get an operation handle
 immediately and wait or cancel separately. An operation wait timeout leaves the
@@ -360,18 +360,18 @@ a handle in its owning session, including after an explicitly retried ambiguous
 creation. Creation never automatically retries or resumes a recording.
 
 `recording.data` is typed; `refresh()` reads current status and `operation()` gets
-the associated operation handle. `wait(timeout=None)` polls until file finalization.
+the associated operation handle. `wait(timeout=None)` polls until file finalisation.
 `RecordingTimeout` and cancelling an async wait leave the recording running.
 `RecordingFailed` carries the last recording record, including any partial asset ID.
-Recording completion describes the artifact: cancelling its operation can finalize
+Recording completion describes the artefact: cancelling its operation can finalise
 a completed asset while the operation still correctly reports `cancelled`.
 
-`stop()` requests graceful finalization and waits within the client's
+`stop()` requests graceful finalisation and waits within the client's
 `cleanup_timeout`; use `stop(wait=False)` to return after acceptance. A recording
 is also a context manager: `with nao.recordings.samples(...) as recording` or
 `async with await nao.recordings.samples(...) as recording`. Scope exit stops it;
 failures surface through `cleanup_error` and an exception (a warning preserves an
-existing application exception). Parent client closure finalizes recordings through
+existing application exception). Parent client closure finalises recordings through
 session cleanup. Old handles cannot act in a reopened session.
 
 `assets.get(id)`, `list(limit=50, cursor=None)` and `delete(id)` work without creating
@@ -423,7 +423,7 @@ application must keep its event loop responsive; blocking work belongs in a work
 thread. Context exit closes joint controls, deletes subscriptions, closes the session and waits for its
 cleanup operation. Cleanup uncertainty raises an error. If application code is
 already failing, cleanup emits a warning and retains `nao.cleanup_error` without
-replacing the original exception. Explicit `close()` has the same cleanup behavior.
+replacing the original exception. Explicit `close()` has the same cleanup behaviour.
 
 `wait=True` is a local convenience over the ordinary accepted operation.
 `OperationTimeout` includes the operation ID and **does not cancel the command**.
@@ -464,4 +464,4 @@ short utterance on each new press. Gap notices and snapshots never trigger speec
 
 Runnable examples: [speech/discovery](example_usage.py), [sync events](examples/events.py),
 [async events](examples/async_events.py). The [language-neutral contract guide](../../docs/client-contract.md)
-and [contract fixtures](../../contracts/README.md) describe wire behavior for other clients.
+and [contract fixtures](../../contracts/README.md) describe wire behaviour for other clients.
