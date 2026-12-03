@@ -57,6 +57,7 @@ class DetectorObservers:
         self.requested: dict[str, Any] | None = None
         self.unknown = False
         self.task: asyncio.Task | None = None
+        self.cleanup_task: asyncio.Task | None = None
 
     def owns(self, sid: str) -> bool:
         return any(
@@ -125,6 +126,12 @@ class DetectorObservers:
             item.public["status"] = "stopping"
             self.changed(item)
             self.schedule()
+        elif (
+            self.unknown
+            and not item.released
+            and item.public["connection_generation"] == (self.core.generation)
+        ):
+            self.schedule_recovery()
         return copy.deepcopy(item.public)
 
     def stop_session(self, sid: str | None = None) -> None:
@@ -241,6 +248,41 @@ class DetectorObservers:
         except Exception:
             if generation == self.core.generation:
                 self.mark_unknown()
+                self.schedule_recovery()
+
+    def schedule_recovery(self) -> None:
+        if not self.core.closing and (self.cleanup_task is None or self.cleanup_task.done()):
+            self.cleanup_task = self.core.spawn(self.recover(self.core.generation))
+
+    async def recover(self, generation: int) -> None:
+        delay = 0.25
+        for _ in range(8):
+            await asyncio.sleep(delay)
+            if generation != self.core.generation or self.core.closing:
+                return
+            self.revision += 1
+            revision = self.revision
+            try:
+                result = await self.configure(
+                    {"producer_id": self.producer, "revision": revision, "configuration": None}
+                )
+            except (BackendUnknown, BridgeError):
+                result = {}
+            if generation != self.core.generation:
+                return
+            if result == {
+                "producer_id": self.producer,
+                "revision": revision,
+                "configuration": None,
+                "status": "stopped",
+            }:
+                self.unknown = False
+                self.configuration = self.requested = None
+                for item in self.items.values():
+                    if not item.released and item.public["connection_generation"] == generation:
+                        self.release(item, "stopped")
+                return
+            delay = min(5.0, delay * 2)
 
     def observation(self, value: dict[str, Any]) -> None:
         camera = value.get("camera")
@@ -284,6 +326,7 @@ class DetectorObservers:
         self.producer = uuid.uuid4().hex
         self.revision = 0
         self.configuration = self.requested = self.task = None
+        self.cleanup_task = None
         self.unknown = False
 
     def unresolved(self, sid: str | None = None, *, unknown_only: bool = False) -> list[str]:

@@ -23,7 +23,7 @@ from nao_bridge_client import (
 )
 from nao_bridge_client.models import AutonomyProfile
 
-from .observations import BUMPER_IDS, STEPS, LocalMap, Observation, choose_step
+from .observations import BUMPER_IDS, STALE_OBSERVATIONS, STEPS, LocalMap, Observation, choose_step
 
 
 class Wanderer:
@@ -235,6 +235,8 @@ class Wanderer:
 
     def stop(self, reason: str = "User stop requested") -> None:
         if not self.halt.is_set():
+            if reason == STALE_OBSERVATIONS and self.observation:
+                reason = f"{reason} ({self.observation.freshness_details()})"
             self.report(reason)
             self.halt.set()
         self.state_changed.set()

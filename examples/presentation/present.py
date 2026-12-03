@@ -100,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         "--restore-on-close", action="store_true", help="Restore eligible settings on cleanup"
     )
     args = parser.parse_args(argv)
-    nao = Nao(args.bridge)
+    nao = Nao(args.bridge, cleanup_timeout=16) if args.restore_on_close else Nao(args.bridge)
     try:
         with nao:
             return present(nao, args)

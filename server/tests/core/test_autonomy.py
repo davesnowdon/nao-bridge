@@ -1,5 +1,6 @@
 import asyncio
 import importlib.util
+import time
 import types
 from pathlib import Path
 
@@ -29,7 +30,7 @@ def adapter(native, life=None, awareness=None):
     def call(service, method, *args):
         return getattr(service, method)(*args)
 
-    return native.Autonomy(session, call), life
+    return native.Autonomy(session, call, time.monotonic), life
 
 
 def apply(service, method, args):
@@ -50,6 +51,115 @@ def test_discovery_distinguishes_enabled_abilities_from_legacy_running_state(nat
     assert older.catalog["awareness_running"]["mechanism"] == "awareness_running"
     assert older.sample()["settings"]["awareness_running"] is False
     assert "setSafeguardEnabled" not in repr(current.controls)
+
+
+def test_transient_native_discovery_is_retried_with_backoff(native):
+    now = 0.0
+    calls = []
+    life = native.FixtureAutonomy()
+
+    def service(name, **_):
+        calls.append(name)
+        if name != "ALAutonomousLife":
+            raise KeyError(name)
+        if now < 2:
+            raise RuntimeError("Service lookup timed out")
+        return types.SimpleNamespace(value=lambda _: life)
+
+    control = native.Autonomy(
+        types.SimpleNamespace(service=service),
+        lambda proxy, name, *args: getattr(proxy, name)(*args),
+        clock=lambda: now,
+    )
+    assert control.catalog["life_state"]["status"] == "unavailable"
+    assert control.sample()["settings"]["life_state"] is None
+    assert calls.count("ALAutonomousLife") == 1
+
+    now = 2.0
+    sample = control.sample()
+    assert sample["settings"]["life_state"] == "solitary"
+    assert sample["_catalog"]["life_state"]["status"] == "available"
+    now = 60.0
+    control.sample()
+    assert calls.count("ALAutonomousLife") == 2
+
+    queued = {
+        "settings": {"life_state": "disabled", "basic_awareness": False},
+        "allow_partial": True,
+        "unavailable_settings": ["life_state"],
+    }
+    result = control.transition(queued, control.prepare(queued), apply)
+    assert [item["status"] for item in result["settings"]] == ["skipped", "applied"]
+    assert life.state == "solitary"
+
+
+async def test_autonomy_catalog_refresh_keeps_session_and_admission_snapshot(rig):
+    async with rig() as (client, core, backend):
+        original = {key: dict(value) for key, value in core.info["autonomy"].items()}
+        catalog = {key: dict(value) for key, value in original.items()}
+        catalog["life_state"].update(status="unavailable", reason="native_discovery_unconfirmed")
+        core.info["autonomy"] = catalog
+        session, owner = await new_session(client)
+        generation = core.generation
+        sub = core.create_subscription(
+            core.sessions[session["id"]], {"events": ["robot.capabilities_changed"], "samples": []}
+        )
+        buffer, _ = core.attach(core.subscriptions[sub["id"]], None)
+        buffer.items.clear()
+        command = core.prepare_autonomy(
+            {"settings": {"life_state": "disabled", "breathing": False}, "allow_partial": True}
+        )
+        await core.backend_event(
+            "sample",
+            {
+                "groups": {
+                    "autonomy": {
+                        "settings": {"life_state": "solitary"},
+                        "unavailable": {},
+                        "_catalog": original,
+                    }
+                }
+            },
+        )
+        assert core.generation == generation
+        assert core.sessions[session["id"]].public["status"] == "active"
+        assert core.capabilities()["autonomy"]["life_state"]["status"] == "available"
+        assert [event["type"] for event, _ in buffer.items] == ["robot.capabilities_changed"]
+        assert "_catalog" not in core.state(["autonomy"])["groups"]["autonomy"]["value"]
+
+        op = core.submit_command(core.sessions[session["id"]], command)
+        settled = await wait_operation(client, op["id"], owner)
+        outcomes = {item["setting"]: item["status"] for item in settled["result"]["settings"]}
+        assert outcomes == {"life_state": "skipped", "breathing": "applied"}
+        assert backend.autonomy_state["life_state"] == "solitary"
+
+
+def test_awareness_discovery_is_independent_of_probe_order(native):
+    now = 0.0
+    looked_up = []
+
+    def service(name, **_):
+        looked_up.append(name)
+        if name == "ALAutonomousLife" and now >= 2:
+            return types.SimpleNamespace(value=lambda _: native.FixtureAutonomy())
+        raise RuntimeError(f"Cannot find service '{name}' in index")
+
+    control = native.Autonomy(
+        types.SimpleNamespace(service=service),
+        lambda proxy, name, *args: getattr(proxy, name)(*args),
+        clock=lambda: now,
+    )
+    assert control.catalog["life_state"]["reason"] == "native_discovery_unconfirmed"
+    now = 2.0
+    control.sample()
+    assert control.catalog["basic_awareness"]["status"] == "available"
+    assert control.catalog["awareness_running"]["status"] == "unavailable"
+    assert "ALBasicAwareness" not in looked_up
+    for _ in range(7):
+        now += 31
+        control.sample()
+    assert control.catalog["breathing"]["reason"] == "native_control_unavailable"
+    assert looked_up.count("ALMotion") == native.MISSING_SERVICE_PROBES
 
 
 @pytest.mark.parametrize(
@@ -318,6 +428,23 @@ async def test_close_restores_only_confirmed_unchanged_owned_settings(rig):
         assert settings["basic_awareness"]["observed"] is True
         assert backend.autonomy_state["life_state"] == "solitary"
         assert not core.configuration_owners and not core.resources
+
+
+async def test_life_restoration_can_outlast_the_ordinary_backend_timeout(rig, monkeypatch):
+    async with rig(backend_timeout_seconds=0.15) as (client, core, backend):
+        session, owner = await new_session(client)
+        await apply_restorable_profile(client, owner)
+        restore = backend.restore_autonomy
+
+        async def slow_restore(*args):
+            await asyncio.sleep(core.settings.backend_timeout_seconds + 0.05)
+            return await restore(*args)
+
+        monkeypatch.setattr(backend, "restore_autonomy", slow_restore)
+        result = await close_autonomy_session(client, session["id"], owner)
+        assert result["status"] == "succeeded"
+        assert result["result"]["autonomy_restoration"]["status"] == "restored"
+        assert backend.autonomy_state["life_state"] == "solitary"
 
 
 async def test_non_restorable_edit_replaces_previous_restore_intent(rig):

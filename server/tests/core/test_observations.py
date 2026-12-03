@@ -18,6 +18,26 @@ def observations():
     return module
 
 
+async def test_unrelated_samples_do_not_use_a_subscription_interval(rig):
+    async with rig() as (client, core, _):
+        _, headers = await new_session(client)
+        response = await client.post(
+            "/api/events/subscriptions",
+            headers=headers,
+            json={"samples": [{"groups": ["motion", "sensors"], "rate_hz": 10}]},
+        )
+        sub = core.subscriptions[response.json()["id"]]
+        buffer, _ = core.attach(sub, None)
+        buffer.items.clear()
+        sub.last_sample = core.clock() - 1
+
+        await core.backend_event("sample", {"groups": {"lights": None}})
+        assert not buffer.items
+        await core.backend_event("sample", {"groups": {"motion": None}})
+        assert len(buffer.items) == 1
+        assert set(buffer.items[-1][0]["data"]["state"]["groups"]) == {"motion", "sensors"}
+
+
 @pytest.mark.parametrize("value", [0, 76, 100, 76.0])
 def test_battery_percentage_including_empty_is_not_missing(observations, value):
     result = observations.battery_value(value)

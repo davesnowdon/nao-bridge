@@ -129,20 +129,20 @@ class Recorder:
             await nao.__aenter__()
             try:
                 self.info = await nao.robot.info()
-                self.capabilities = await nao.robot.capabilities()
+                capabilities = await nao.robot.capabilities()
+                await self._update_capabilities(nao, capabilities)
                 self.catalog = await nao.motion.joints()
-                self.manual_profile = None
-                if self.supports("autonomy.profiles"):
-                    profiles = await nao.autonomy.profiles()
-                    self.manual_profile = next(
-                        (profile for profile in profiles.items if profile.name == "manual"), None
-                    )
                 self.state = await nao.robot.state(["joints", "motion", "autonomy"])
                 self.state_at = time.monotonic()
                 types = [
                     kind
-                    for kind in ["touch.changed", "speech.recognized", "robot.connection_changed"]
-                    if kind in self.capabilities.event_types
+                    for kind in [
+                        "touch.changed",
+                        "speech.recognized",
+                        "robot.connection_changed",
+                        "robot.capabilities_changed",
+                    ]
+                    if kind in capabilities.event_types
                 ]
                 self._subscription = await nao.events.subscribe(events=types)
             except BaseException:
@@ -164,6 +164,22 @@ class Recorder:
             self.spawn(self._observe())
             self.spawn(self._browser_watchdog())
             self.note("Connected. No robot settings were changed.")
+
+    async def _update_capabilities(self, nao: AsyncNao, capabilities: Capabilities) -> None:
+        if (
+            self.info is None
+            or self.info.connection_generation != capabilities.connection_generation
+        ):
+            raise SessionLost("Robot connection changed during capability discovery")
+        manual = None
+        support = capabilities.features.get("autonomy.profiles")
+        if support and support.status == "available":
+            profiles = await nao.autonomy.profiles()
+            if profiles.connection_generation != capabilities.connection_generation:
+                raise SessionLost("Robot connection changed during profile discovery")
+            manual = next((profile for profile in profiles.items if profile.name == "manual"), None)
+        self.capabilities = capabilities
+        self.manual_profile = manual
 
     def disarm(self) -> None:
         self.armed = False
@@ -223,6 +239,12 @@ class Recorder:
         assert self._subscription is not None
         async for event in self._subscription:
             if event.type == "stream.ready":
+                if self.capabilities and any(
+                    item.reason == "native_discovery_unconfirmed"
+                    for item in self.capabilities.autonomy.values()
+                ):
+                    nao = self.client()
+                    await self._update_capabilities(nao, await nao.robot.capabilities())
                 self.stream_ready = True
                 continue
             if isinstance(event, StreamNotice) or event.type in {
@@ -239,13 +261,19 @@ class Recorder:
                     "missed actions are not replayed."
                 )
                 continue
-            if not self.armed or self.busy or not self.info or not isinstance(event, Event):
+            if not self.info or not isinstance(event, Event):
                 continue
             if (
                 event.bridge_instance_id != self.info.bridge_instance_id
                 or event.connection_generation != self.info.connection_generation
-                or event.bridge_time_ms <= self._input_after
             ):
+                continue
+            if event.type == "robot.capabilities_changed":
+                await self._update_capabilities(
+                    self.client(), Capabilities.model_validate(event.data)
+                )
+                continue
+            if not self.armed or self.busy or event.bridge_time_ms <= self._input_after:
                 continue
             touch = (
                 event.type == "touch.changed"

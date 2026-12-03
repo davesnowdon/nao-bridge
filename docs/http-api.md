@@ -495,6 +495,14 @@ unknown outcomes retain resource quarantine. This is not an atomic transaction.
 Cancellation prevents later setters, but cannot undo a setting already applied or
 guarantee interruption of a native life transition.
 
+If a native capability probe fails temporarily, discovery can show the affected
+control as unavailable with `native_discovery_unconfirmed`. The bridge retries
+the probe and emits `robot.capabilities_changed` when the catalog changes. An
+accepted partial transition skips settings that were unavailable at admission,
+even if they become available before dispatch. A Life write has a separate
+deadline to allow time for native posture changes and is sent once, followed by
+state read-back after native completion.
+
 Python provides `nao.autonomy.state(...)` and
 `nao.autonomy.configure({"life_state":"disabled","basic_awareness":False})`, with
 matching sync/async methods and the usual `wait`, timeout and operation handles.
@@ -518,6 +526,8 @@ Both Python clients expose the close operation through
 `nao.cleanup_result` after leaving the context. An unknown native write retains
 resource quarantine. External changes, unavailable read-back, competing
 ownership, or a native safeguard can cause a setting to be skipped.
+For a session that opts in to Life restoration, use a Python `cleanup_timeout`
+of at least 16 seconds so closing can wait for a slow native Life transition.
 
 Restoring a life state can start autonomous activity. The bridge restores
 `disabled` and `solitary` through the usual life setter. Recreating an interactive
@@ -904,6 +914,11 @@ session and coalesces calls while that stop is running. Its Operation becomes
 unknown if affected native work cannot be confirmed stopped. For motion alone,
 use the [motion stop scopes](#finite-walking-and-odometry).
 
+An in-flight light fade can leave a stop or session close reporting `unknown`
+with unresolved operation IDs. That result records what the bridge could confirm
+when the request settled. Check the affected operations and current diagnostics
+to see whether the fade later completed and released its resources.
+
 ```bash
 curl -fsS "$BRIDGE/api/robot/diagnostics"
 
@@ -990,9 +1005,11 @@ HTTP response detaches the viewer and allows reattachment to a live preview.
 Use `POST /api/vision/previews/{id}/stop` with `{}` to release its demand.
 Identical settings share a feed, and a matching still capture uses its
 latest fresh RGB frame. Incompatible camera settings return `resource_busy`.
-The last stop reaches `stopped` after native cleanup is confirmed, and a lost
-confirmation reports `unknown` with the camera held until the connection
-generation changes. Session cleanup also stops its previews.
+The last stop reaches `stopped` after native cleanup is confirmed. If that
+confirmation is delayed, the preview reports `unknown` and diagnostics identify
+the held feed as `vision.camera_feed`. A late confirmation releases the feed
+for new requests and retains the previous preview outcome. Session cleanup also
+stops its previews.
 
 ```python
 from contextlib import closing
@@ -1048,9 +1065,12 @@ includes `source_readiness["vision.faces"]` for the owning session.
 `POST /api/vision/observers/{id}/stop` takes `{}` and returns 202. Closing or
 expiring a session releases its observers; the last release ends the native
 subscription. Robot-wide stop requests cleanup and reports unresolved observer
-IDs. Scoped motion stop leaves face observation running. An unknown cleanup
-requires agent recovery and explicit release of old-generation ownership. After
-an SSE gap, query the observer's status and use future events. Reconnecting
+IDs. Scoped motion stop leaves face observation running. The bridge retries an
+unconfirmed native unsubscribe on the same connection. A confirmed retry changes
+affected observers to `stopped`; until then, diagnostics identify the held
+detector. Unknown ownership from a lost connection still requires explicit
+release after recovery. After an SSE gap, query the observer's status and use
+future events. Reconnecting
 does not replay detections or recreate an observer.
 
 ### NAOmark landmark observations

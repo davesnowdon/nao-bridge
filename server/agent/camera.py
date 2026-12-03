@@ -183,9 +183,12 @@ class VideoDevice(object):
                     publish(frame, pixels)
                     previous_stamp = stamp
                     fresh_deadline = self.clock() + 1.5
+                    next_frame = frame["acquisition_started"] + 1.0 / rate
                 elif self.clock() >= fresh_deadline:
                     raise CameraError("camera_frame_unavailable", "Native camera stopped updating")
-                next_frame = frame["acquisition_started"] + 1.0 / rate
+                else:
+                    # The robot may still be producing the frame due at this sample time.
+                    next_frame = self.clock() + min(0.05, 0.25 / rate)
                 while authority() and self.clock() < next_frame:
                     time.sleep(min(0.02, max(0, next_frame - self.clock())))
 

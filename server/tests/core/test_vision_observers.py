@@ -49,6 +49,28 @@ async def test_face_observer_sharing_explicit_configuration_and_session_cleanup(
         assert [call["revision"] for call in backend.face_calls] == [1, 2]
 
 
+async def test_late_detector_cleanup_recovers_without_restarting_observer(rig):
+    async with rig() as (client, core, backend):
+        _, owner = await new_session(client)
+        observer = await create(client, core, owner)
+        detector = core.vision_observers.detectors["faces"]
+        backend.face_failure = "unknown"
+        await client.post(f"{OBSERVERS}/{observer['id']}/stop", json={}, headers=owner)
+        async with asyncio.timeout(2):
+            while not detector.unknown:
+                await asyncio.sleep(0.01)
+        assert (await core.diagnostics())["quarantined_resources"]["vision.faces"] == [
+            observer["id"]
+        ]
+        backend.face_failure = None
+        assert detector.cleanup_task is not None
+        await asyncio.wait_for(detector.cleanup_task, 2)
+        assert detector.items[observer["id"]].public["status"] == "stopped"
+        assert backend.faces is None
+        assert [call["configuration"] for call in backend.face_calls][1:] == [None, None]
+        assert (await create(client, core, owner))["status"] == "active"
+
+
 async def test_stop_during_native_activation_does_not_deliver_and_orders_cleanup(rig):
     async with rig() as (client, core, backend):
         _, owner = await new_session(client)

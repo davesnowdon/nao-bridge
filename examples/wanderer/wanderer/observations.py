@@ -7,6 +7,7 @@ from typing import Any
 from nao_bridge_client import Odometry, State
 
 FRESH_MS = 350
+STALE_OBSERVATIONS = "Odometry or sensor observations are stale"
 NEAR_M = 0.30
 CAUTION_M = 0.55
 CELL_M = 0.1
@@ -54,6 +55,11 @@ class Observation:
     grounded: bool | None
     moving: bool | None
     fresh_until: float
+    received_at: float
+    sample_bridge_time_ms: float
+    bridge_queue_ms: float
+    group_ages_ms: tuple[float | None, float | None]
+    group_quality: tuple[str, str]
 
     @classmethod
     def from_state(cls, state: State, sent_at_ms: float) -> "Observation":
@@ -81,6 +87,7 @@ class Observation:
         ages = [group.age_ms for group in (motion, sensors) if group.age_ms is not None]
         queued = max(0.0, sent_at_ms - state.bridge_time_ms)
         budget = max(0.0, (FRESH_MS - max(ages, default=FRESH_MS) - queued) / 1000)
+        received_at = time.monotonic()
         return cls(
             pose,
             (left, right),
@@ -88,7 +95,26 @@ class Observation:
             (boolean(touch.get(BUMPER_IDS[0])), boolean(touch.get(BUMPER_IDS[1]))),
             boolean(readings.get("foot.contact", {}).get("value")),
             movement,
-            time.monotonic() + budget,
+            received_at + budget,
+            received_at,
+            state.bridge_time_ms,
+            queued,
+            (motion.age_ms, sensors.age_ms),
+            (motion.quality, sensors.quality),
+        )
+
+    def freshness_details(self) -> str:
+        groups = []
+        for name, age, quality in zip(
+            ("motion", "sensors"), self.group_ages_ms, self.group_quality, strict=True
+        ):
+            groups.append(
+                f"{name}={quality}" if age is None else f"{name}={quality} at {age:.0f} ms"
+            )
+        elapsed_ms = (time.monotonic() - self.received_at) * 1000
+        return (
+            f"{', '.join(groups)}, bridge queue {self.bridge_queue_ms:.0f} ms, "
+            f"local elapsed {elapsed_ms:.0f} ms, bridge sample {self.sample_bridge_time_ms:.1f} ms"
         )
 
     def blocked(self) -> str | None:
@@ -98,8 +124,12 @@ class Observation:
             return "Feet are off the ground"
         if any(range_.near for range_ in self.ranges):
             return "Obstacle within the stop threshold"
-        if self.pose is None or time.monotonic() >= self.fresh_until:
-            return "Odometry or sensor observations are stale"
+        if (
+            self.pose is None
+            or "stale" in self.group_quality
+            or time.monotonic() >= self.fresh_until
+        ):
+            return STALE_OBSERVATIONS
         if self.grounded is None:
             return "Foot contact state unavailable"
         if any(pressed is None for pressed in self.bumpers):

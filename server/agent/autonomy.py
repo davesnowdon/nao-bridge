@@ -1,6 +1,8 @@
 """Explicit autonomy settings, with observed read-back and guarded rollback."""
 from __future__ import print_function
 
+import logging
+
 
 ABILITIES = {
     "basic_awareness": "BasicAwareness",
@@ -11,14 +13,33 @@ ABILITIES = {
 }
 SETTINGS = set(ABILITIES) | set(["life_state", "breathing", "idle_posture", "awareness_running"])
 WRITABLE_LIFE_STATES = ("disabled", "solitary")
+LIFE_WRITE_TIMEOUT_MS = 8000
+MISSING_SERVICE_PROBES = 6
+LOG = logging.getLogger(__name__)
+
+LIFE_PROBES = [("life_state", "getState", "setState", [], "life_state")] + [
+    (name, "getAutonomousAbilityEnabled", "setAutonomousAbilityEnabled", [native], "ability_enabled")
+    for name, native in sorted(ABILITIES.items())
+]
+MOTION_PROBES = [
+    ("breathing", "getBreathEnabled", "setBreathEnabled", ["Body"], "body_animation_enabled"),
+    ("idle_posture", "getIdlePostureEnabled", "setIdlePostureEnabled", ["Body"], "body_animation_enabled"),
+]
+AWARENESS_PROBES = [
+    ("awareness_running", "isAwarenessRunning", "startAwareness", [], "awareness_running"),
+]
 
 
 def valid_autonomy(payload):
-    if not isinstance(payload, dict) or set(payload) != set(["settings", "allow_partial"]):
+    required = {"settings", "allow_partial"}
+    if not isinstance(payload, dict) or not required <= set(payload) <= required | {"unavailable_settings"}:
         return False
     settings = payload["settings"]
+    unavailable = payload.get("unavailable_settings", [])
     return (isinstance(payload["allow_partial"], bool) and isinstance(settings, dict)
             and bool(settings) and not set(settings) - SETTINGS
+            and isinstance(unavailable, list) and (not unavailable or payload["allow_partial"])
+            and all(name in tuple(settings) for name in unavailable)
             and all(value in WRITABLE_LIFE_STATES if name == "life_state"
                     else isinstance(value, bool) for name, value in settings.items()))
 
@@ -46,49 +67,71 @@ class SafeguardActive(Exception):
 
 
 class Autonomy(object):
-    def __init__(self, session, call):
+    def __init__(self, session, call, clock):
+        self.session = session
         self.call = call
+        self.clock = clock
         self.controls = {}
-        self.catalog = {}
-        for name in sorted(SETTINGS):
-            self.catalog[name] = {"type": "string" if name == "life_state" else "boolean",
-                                  "values": ["disabled", "solitary"] if name == "life_state" else [False, True],
-                                  "status": "unavailable", "reason": "native_control_unavailable",
-                                  "mechanism": None}
-        try:
-            life = session.service("ALAutonomousLife", _async=True).value(1000)
-            self.add("life_state", life, "getState", [], "setState", [], "life_state")
-            for name, native in sorted(ABILITIES.items()):
-                self.add(name, life, "getAutonomousAbilityEnabled", [native],
-                         "setAutonomousAbilityEnabled", [native], "ability_enabled")
-        except Exception:
-            pass
-        try:
-            motion = session.service("ALMotion", _async=True).value(1000)
-            for name, getter, setter in [("breathing", "getBreathEnabled", "setBreathEnabled"),
-                                         ("idle_posture", "getIdlePostureEnabled", "setIdlePostureEnabled")]:
-                self.add(name, motion, getter, ["Body"], setter, ["Body"], "body_animation_enabled")
-        except Exception:
-            pass
-        if "basic_awareness" not in self.controls:
-            try:
-                awareness = session.service("ALBasicAwareness", _async=True).value(1000)
-                self.add("awareness_running", awareness, "isAwarenessRunning", [],
-                         "startAwareness", [], "awareness_running")
-                getattr(awareness, "stopAwareness")
-            except Exception:
-                self.controls.pop("awareness_running", None)
-                self.catalog["awareness_running"].update(status="unavailable", reason="native_control_unavailable")
+        self.catalog = {
+            name: {"type": "string" if name == "life_state" else "boolean",
+                   "values": list(WRITABLE_LIFE_STATES) if name == "life_state" else [False, True],
+                   "status": "unavailable", "reason": "native_control_unavailable", "mechanism": None}
+            for name in SETTINGS
+        }
+        self.pending = set(SETTINGS)
+        self.missing_probes = {}
+        self.retry_seconds = 1.0
+        self.publish_catalog = False
+        self.discover()
+        self.next_probe = self.clock() + self.retry_seconds
 
-    def add(self, name, service, getter, read_args, setter, write_args, mechanism):
-        try:
-            getattr(service, setter)
-            value = self.call(service, getter, *read_args)
-            self.validate_value(name, value)
-        except Exception:
+    def discover(self):
+        self.probe("ALAutonomousLife", LIFE_PROBES)
+        self.probe("ALMotion", MOTION_PROBES)
+        if "basic_awareness" not in self.controls and "basic_awareness" not in self.pending:
+            self.probe("ALBasicAwareness", AWARENESS_PROBES)
+        elif "basic_awareness" in self.controls:
+            self.pending.discard("awareness_running")
+            self.catalog["awareness_running"] = dict(
+                self.catalog["awareness_running"], reason="native_control_unavailable")
+
+    def probe(self, service_name, definitions):
+        candidates = [item for item in definitions if item[0] in self.pending]
+        if not candidates:
             return
-        self.controls[name] = (service, getter, read_args, setter, write_args)
-        self.catalog[name].update(status="available", reason=None, mechanism=mechanism)
+        try:
+            service = self.session.service(service_name, _async=True).value(1000)
+        except Exception as error:
+            LOG.debug("Autonomy service discovery unconfirmed for %s", service_name, exc_info=True)
+            absent = ("Cannot find service '%s' in index" % service_name) in str(error)
+            count = self.missing_probes.get(service_name, 0) + 1 if absent else 0
+            self.missing_probes[service_name] = count
+            for name, _, _, _, _ in candidates:
+                if count >= MISSING_SERVICE_PROBES:
+                    self.pending.discard(name)
+                    self.catalog[name] = dict(self.catalog[name], reason="native_control_unavailable")
+                else:
+                    self.catalog[name] = dict(self.catalog[name], reason="native_discovery_unconfirmed")
+            return
+        self.missing_probes.pop(service_name, None)
+        for name, getter, setter, args, mechanism in candidates:
+            try:
+                getattr(service, setter)
+                if name == "awareness_running":
+                    getattr(service, "stopAwareness")
+                self.validate_value(name, self.call(service, getter, *args))
+            except AttributeError:
+                self.pending.discard(name)
+                self.catalog[name] = dict(self.catalog[name], reason="native_control_unavailable")
+                continue
+            except Exception:
+                LOG.debug("Autonomy setting discovery unconfirmed for %s", name, exc_info=True)
+                self.catalog[name] = dict(self.catalog[name], reason="native_discovery_unconfirmed")
+                continue
+            write_args = [] if name in ("life_state", "awareness_running") else args
+            self.controls[name] = (service, getter, args, setter, write_args)
+            self.catalog[name] = dict(self.catalog[name], status="available", reason=None, mechanism=mechanism)
+            self.pending.discard(name)
 
     def validate_value(self, name, value):
         if name == "life_state":
@@ -103,26 +146,40 @@ class Autonomy(object):
         return self.validate_value(name, self.call(service, getter, *args))
 
     def sample(self):
+        if self.pending and self.clock() >= self.next_probe:
+            # Use the autonomy sampler so discovery cannot delay sensor or motion reads.
+            previous = dict(self.catalog)
+            self.discover()
+            self.publish_catalog = self.publish_catalog or previous != self.catalog
+            self.retry_seconds = min(self.retry_seconds * 2, 30.0)
+            self.next_probe = self.clock() + self.retry_seconds
         values, unavailable = {}, {}
         for name in sorted(SETTINGS):
             try:
                 values[name] = self.read(name)
             except Exception:
                 values[name] = None
-                unavailable[name] = "native_sample_unavailable" if name in self.controls else "unsupported"
-        return {"settings": values, "unavailable": unavailable}
+                unavailable[name] = ("native_sample_unavailable" if name in self.controls else
+                                     "native_discovery_unconfirmed" if name in self.pending else
+                                     "unsupported")
+        sample = {"settings": values, "unavailable": unavailable}
+        if self.publish_catalog:
+            # Repeat on this connection so a dropped sample cannot hide recovered controls.
+            sample["_catalog"] = dict(self.catalog)
+        return sample
 
     def prepare(self, payload):
         if not valid_autonomy(payload):
             raise ValueError("Invalid autonomy request")
-        missing = set(payload["settings"]) - set(self.controls)
-        if not set(payload["settings"]) & set(self.controls):
+        available = set(self.controls) - set(payload.get("unavailable_settings", []))
+        missing = set(payload["settings"]) - available
+        if not set(payload["settings"]) & available:
             raise ValueError("No requested autonomy setting is available")
         if missing and not payload["allow_partial"]:
             raise ValueError("Unavailable autonomy settings: " + ", ".join(sorted(missing)))
         # Read every applicable before-value before the first mutation.
         try:
-            before = dict((name, self.read(name)) for name in payload["settings"] if name in self.controls)
+            before = dict((name, self.read(name)) for name in payload["settings"] if name in available)
         except Exception:
             error = ValueError("Fresh autonomy before-values are unavailable")
             error.code = "precondition_failed"

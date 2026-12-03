@@ -728,7 +728,9 @@ async def check_native_controls():
         print(
             "Native camera IPC: full frames with blocked workers and fenced IDs passed", flush=True
         )
+        assert not await backend.camera_feed_released(cancelled_id)
         feed_id = uuid.uuid4().hex
+        assert not await backend.camera_feed_released(feed_id)
         streaming = {"camera": "bottom", "resolution": "640x480", "frame_rate": 5}
         feed = asyncio.create_task(backend.run_camera_feed(feed_id, streaming))
         sequence = 0
@@ -749,9 +751,11 @@ async def check_native_controls():
             sequences = [frame["sequence"] for frame in frames]
             assert sequences == sorted(set(sequences))
             assert len({frame["source_time"]["microseconds"] for frame in frames}) == 3
+            assert not await backend.camera_feed_released(feed_id)
         finally:
             await backend.stop(operation_id=feed_id)
             assert (await asyncio.wait_for(feed, 3))["cancelled"]
+        assert await backend.camera_feed_released(feed_id)
         # An older, larger frame remains in the slot until the new producer publishes.
         smaller = {"camera": "top", "resolution": "320x240", "frame_rate": 5}
         assert await backend.latest_camera_frame(uuid.uuid4().hex, smaller, 0) is None

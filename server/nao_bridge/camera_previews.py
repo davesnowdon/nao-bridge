@@ -270,6 +270,7 @@ class CameraPreviews:
             for item in self.items.values()
             if (sid is None or item.public["session_id"] == sid)
             and item.public["status"] in {"stopping", "unknown"}
+            and item.retained_until is None
         ]
         try:
             async with asyncio.timeout(self.core.settings.backend_timeout_seconds):
@@ -281,6 +282,7 @@ class CameraPreviews:
             item.public["id"]
             for item in waiting
             if item.public["status"] in {"stopping", "unknown"}
+            and item.retained_until is None
             and item.feed.generation == self.core.generation
         ]
 
@@ -380,6 +382,29 @@ class CameraPreviews:
                         self.set_terminal(item, "failed" if reason else "stopped", reason)
             feed.changed.set()
             feed.done.set()
+            if uncertain and self.feed is feed and not self.core.closing:
+                self.core.spawn(self.reconcile_cleanup(feed))
+
+    async def reconcile_cleanup(self, feed: CameraFeed) -> None:
+        delay = 0.25
+        while self.feed is feed and not self.core.closing:
+            await asyncio.sleep(delay)
+            if self.feed is not feed:
+                return
+            try:
+                released = await self.core.backend.camera_feed_released(feed.id)
+            except (BackendUnknown, BridgeError):
+                released = False
+            if self.feed is not feed:
+                return
+            if released:
+                feed.cleanup_unconfirmed = False
+                self.feed = None
+                for item in self.items.values():
+                    if item.feed is feed and item.public["status"] == "unknown":
+                        item.retained_until = self.core.clock() + self.core.settings.history_seconds
+                return
+            delay = min(5.0, delay * 2)
 
     def attach(self, item: Preview) -> object:
         if item.public["status"] not in ACTIVE:

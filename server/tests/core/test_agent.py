@@ -192,7 +192,7 @@ def test_autonomy_restoration_requires_a_fence_in_the_same_epoch(agent_module):
     assert agent.valid(request) == "session_not_fenced"
 
 
-def test_autonomy_rechecks_fencing_between_native_mutations(agent_module):
+def test_slow_life_setter_is_awaited_and_later_mutations_are_fenced(agent_module):
     import autonomy
 
     agent = bare_agent(agent_module)
@@ -210,6 +210,8 @@ def test_autonomy_rechecks_fencing_between_native_mutations(agent_module):
 
         def setState(self, value, **kwargs):
             def complete(timeout):
+                if timeout < 6500:
+                    raise RuntimeError("Future timeout")
                 values["life_state"] = value
                 writes.append("life_state")
                 agent.revoked["session"] = (agent_module.monotonic(), agent.epoch)
@@ -225,7 +227,9 @@ def test_autonomy_rechecks_fencing_between_native_mutations(agent_module):
         service=lambda name, **kwargs: types.SimpleNamespace(value=lambda timeout: services[name])
     )
     control = autonomy.Autonomy(
-        session, lambda service, method, *args: getattr(service, method)(*args)
+        session,
+        lambda service, method, *args: getattr(service, method)(*args),
+        agent_module.monotonic,
     )
     agent.driver.autonomy = control
     request = {
@@ -878,6 +882,10 @@ def test_sample_readers_keep_connection_adapters_when_driver_reconnects(agent_mo
     driver.sample_sensors = lambda memory, passive, sonar: {
         "old_connection": memory is old_memory and passive is old_passive
     }
+    driver.sample_motion_state = lambda motion, posture, odometry: {
+        **motion.sample_motion(),
+        "posture": posture.sample(),
+    }
     readers = driver.sample_readers()
     driver.memory = object()
     driver.passive_sensors = object()
@@ -890,6 +898,61 @@ def test_sample_readers_keep_connection_adapters_when_driver_reconnects(agent_mo
     for group in ("joints", "motion", "autonomy"):
         with pytest.raises(ValueError, match="native_service_unavailable"):
             unavailable[group]()
+
+
+@pytest.mark.parametrize("position_error", [None, RuntimeError("pose unavailable")])
+def test_native_motion_sampler_starts_reads_together_and_preserves_partial_state(
+    agent_module, position_error
+):
+    import locomotion
+    import motion
+    import native
+
+    driver = native.NativeDriver("fixture", lambda *_: None)
+    sent = []
+    waits = []
+
+    def proxy_method(name, result):
+        def dispatch(*args, _async):
+            assert _async
+            sent.append(name)
+
+            def wait(timeout):
+                assert len(sent) == 5, sent
+                assert 0 < timeout <= 1000
+                waits.append(name)
+                if isinstance(result, Exception):
+                    raise result
+                return result
+
+            return types.SimpleNamespace(value=wait, isFinished=lambda: True)
+
+        return dispatch
+
+    motion_proxy = types.SimpleNamespace(
+        robotIsWakeUp=proxy_method("awake", True),
+        moveIsActive=proxy_method("moving", False),
+        getRobotPosition=proxy_method("pose", position_error or [0.1, 0.2, 0.3]),
+        getRobotVelocity=proxy_method("velocity", [0.0, 0.0, 0.0]),
+    )
+    posture = object.__new__(motion.PostureObservation)
+    posture.posture = types.SimpleNamespace(getPosture=proxy_method("posture", "Stand"))
+    posture.names = ["Stand"]
+    motion_observer = object.__new__(motion.MotionObservation)
+    motion_observer.motion = motion_proxy
+
+    def unexpected_serial_read(*args):
+        pytest.fail("Motion snapshots must use the dispatched read batch")
+
+    odometry = locomotion.Odometry(motion_proxy, unexpected_serial_read)
+    motion_observer.call = posture.call = unexpected_serial_read
+    driver.motion, driver.posture, driver.odometry = motion_observer, posture, odometry
+    sample = driver.sample_readers()["motion"]()
+    assert set(waits) == {"awake", "moving", "pose", "velocity", "posture"}
+    assert sample["awake"] is True and sample["locomotion_active"] is False
+    assert sample["posture"] == "Stand"
+    assert sample["odometry"]["velocity"] == {"x": 0, "y": 0, "yaw": 0}
+    assert (sample["odometry"]["pose"] is None) == (position_error is not None)
 
 
 @pytest.mark.parametrize("producer", ["recognition", "sonar", "faces"])

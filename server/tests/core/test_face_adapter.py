@@ -199,3 +199,26 @@ def test_authority_loss_waits_for_late_activation_then_unsubscribes_only_owned(a
     adapter.current.unsubscribe.finish()
     assert adapter.close()
     assert native.names == {"foreign-observer": (400, 1.0)}
+
+
+def test_poisoned_detector_allows_only_owned_cleanup_and_reuses_subscriber(adapter_module):
+    native = Native(adapter_module)
+    adapter = native.adapter
+    adapter.configure(request(1))
+    previous_callback = native.callback
+    native.delayed = "unsubscribe"
+    with pytest.raises(RuntimeError, match="cleanup unconfirmed"):
+        adapter.configure(request(2, enabled=False))
+    with pytest.raises(adapter_module.FaceError):
+        adapter.configure(request(3))
+    with pytest.raises(adapter_module.FaceError):
+        adapter.configure(dict(request(3, enabled=False), producer_id="foreign"))
+    adapter.current.unsubscribe.finish()
+    assert adapter.configure(request(3, enabled=False))["status"] == "stopped"
+    assert adapter.configure(request(4))["status"] == "active"
+    previous_callback(frame())
+    assert not native.events
+    native.emit(1)
+    assert len(native.events) == 1
+    assert native.calls.count(adapter_module.EVENT) == 1
+    assert native.calls.count("unsubscribe") == 1

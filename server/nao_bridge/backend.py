@@ -62,6 +62,7 @@ class Backend(Protocol):
         self, operation_id: str, session_id: str, payload: dict[str, Any]
     ) -> tuple[dict[str, Any], bytes]: ...
     async def run_camera_feed(self, feed_id: str, payload: dict[str, Any]) -> dict[str, Any]: ...
+    async def camera_feed_released(self, feed_id: str) -> bool: ...
     async def latest_camera_frame(
         self, feed_id: str, payload: dict[str, Any], after: int
     ) -> tuple[dict[str, Any], bytes] | None: ...
@@ -732,7 +733,9 @@ class FakeBackend:
         settings = []
         for name, value in payload["settings"].items():
             before = self.autonomy_state[name]
-            supported = self.autonomy_catalog[name]["status"] == "available"
+            supported = self.autonomy_catalog[name][
+                "status"
+            ] == "available" and name not in payload.get("unavailable_settings", [])
             skipped = not supported or result.get("cancelled")
             if not skipped:
                 self.autonomy_state[name] = value
@@ -967,6 +970,15 @@ class FakeBackend:
             self.active.pop(feed_id, None)
             self.camera_feed_frame = None
             self.camera_feed_id = None
+
+    async def camera_feed_released(self, feed_id: str) -> bool:
+        return (
+            self.connected
+            and feed_id not in self.active
+            and any(
+                call["id"] == feed_id and call["action"] == "camera_feed" for call in self.calls
+            )
+        )
 
     async def latest_camera_frame(
         self, feed_id: str, payload: dict[str, Any], after: int
