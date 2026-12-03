@@ -91,6 +91,7 @@ async def test_video_and_preview_share_a_feed_and_publish_seekable_asset(socket_
         asset = await nao.assets.get(asset_id)
         assert asset.kind == "camera.video" and asset.status == "completed"
         assert asset.metadata["dropped_frames"] == 0
+        assert asset.metadata["muxer_finalized"] is True
         path = tmp_path / "download.avi"
         await nao.assets.download(asset_id, path)
         stream = await probe(path)
@@ -162,6 +163,40 @@ async def test_video_rejected_before_first_frame_reports_the_source_error(socket
         assert error.value.code == "camera_subscribe_failed"
         assert recording.asset_id is None
         assert not (await nao.assets.list()).items
+
+
+async def test_partial_video_reports_mux_failure_alongside_camera_error(
+    socket_rig, tmp_path, monkeypatch
+):
+    from nao_bridge.avi import AviMuxer
+    from nao_bridge.errors import BridgeError as BackendError
+
+    close_muxer = AviMuxer.close
+
+    def unconfirmed_finalization(muxer):
+        close_muxer(muxer)
+        return False
+
+    monkeypatch.setattr(AviMuxer, "close", unconfirmed_finalization)
+    async with socket_rig(asset_directory=tmp_path) as (url, _, backend), AsyncNao(url) as nao:
+        latest = backend.latest_camera_frame
+
+        async def frame_or_error(*args):
+            frame = await latest(*args)
+            if frame and frame[0]["sequence"] > 1:
+                raise BackendError(
+                    "camera_frame_unavailable", "Native camera stopped updating", 503
+                )
+            return frame
+
+        backend.latest_camera_frame = frame_or_error
+        recording = await nao.recordings.camera(duration=2)
+        with pytest.raises(RecordingFailed) as error:
+            await recording.wait(timeout=6)
+        assert error.value.code == "camera_frame_unavailable"
+        asset = await nao.assets.get(recording.asset_id)
+        assert asset.status == "partial" and asset.error.code == "camera_frame_unavailable"
+        assert asset.metadata["muxer_finalized"] is False
 
 
 async def test_video_byte_limit_preserves_frames_already_muxed(socket_rig, tmp_path):

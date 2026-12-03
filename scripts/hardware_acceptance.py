@@ -258,11 +258,17 @@ class Evidence:
                 "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
             ]
             for name, values in timing["groups"].items():
-                rate = values["observed_hz"] if values["observed_hz"] is not None else "—"
-                age = values["age_p95_ms"] if values["age_p95_ms"] is not None else "—"
+                cells = (
+                    name,
+                    values["fresh_frames"],
+                    values["distinct_fresh_samples"],
+                    values["observed_hz"],
+                    values["age_p95_ms"],
+                    values["age_max_ms"],
+                    values["sample_gap_max_ms"],
+                )
                 lines.append(
-                    f"| {name} | {values['fresh_frames']} | {values['distinct_fresh_samples']} | "
-                    f"{rate} | {age} | {values['age_max_ms']} | {values['sample_gap_max_ms']} |"
+                    "| " + " | ".join("—" if cell is None else str(cell) for cell in cells) + " |"
                 )
             skew = timing["group_start_skew_p95_ms"]
             if skew is not None:

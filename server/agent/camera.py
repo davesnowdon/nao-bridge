@@ -176,6 +176,7 @@ class VideoDevice(object):
         with self.source(payload, rate, authority, dispatch) as (job, start):
             next_sample = self.clock()
             fresh_deadline = next_sample + 1.5
+            retried = False
             while authority():
                 frame, pixels = self.frame(payload, job, start, authority)
                 stamp = frame["source_time"]
@@ -185,9 +186,13 @@ class VideoDevice(object):
                     publish(frame, pixels)
                     previous_stamp = stamp
                     fresh_deadline = self.clock() + 1.5
-                    next_sample += period
                     started = frame["acquisition_started"]
-                    # Skip missed slots while keeping the cadence anchored to the feed.
+                    if retried:
+                        # Follow the camera's phase after finding a fresh frame on a retry.
+                        next_sample = started
+                        retried = False
+                    next_sample += period
+                    # Skip missed slots after a late poll.
                     if next_sample <= started:
                         next_sample += (int((started - next_sample) / period) + 1) * period
                     next_frame = next_sample
@@ -195,6 +200,7 @@ class VideoDevice(object):
                     raise CameraError("camera_frame_unavailable", "Native camera stopped updating")
                 else:
                     # The robot may still be producing the frame due at this sample time.
+                    retried = True
                     next_frame = self.clock() + min(0.05, period / 4)
                 while authority() and self.clock() < next_frame:
                     time.sleep(min(0.02, max(0, next_frame - self.clock())))

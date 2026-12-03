@@ -750,6 +750,7 @@ class Recordings:
                     gap["dropped_frames"] = gap.pop("dropped_samples")
                 metadata = {
                     "frame_count": frame_count,
+                    "muxer_finalized": muxed,
                     "dropped_frames": item.dropped
                     + len(item.queue)
                     + int(error is not None and error.code == "recording_size_limit"),
