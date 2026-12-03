@@ -25,7 +25,8 @@
   removed SDK's OpenSSL 1.0.2 build.
 - `os-packages.lock` pins the complete installed Ubuntu package inventory. The
   build fails if that inventory changes. Update the base digest and inventory
-  together, inspect the diff, then run `make test-container`.
+  together, inspect the diff, then follow
+  [Refreshing the OS packages](#refreshing-the-os-packages).
 - `ubuntu.sources` selects the Ubuntu archive snapshot at `20261106T180000Z`.
   The live archive removed four locked Mesa packages, which broke a fresh CI build
   while cached local builds still passed. The snapshot preserves the tested package
@@ -35,21 +36,40 @@
   Native CI allows 40 minutes for a cold build and the fixture suite. A cold
   CI build previously spent nearly 25 minutes downloading snapshot packages.
   CI caches BuildKit layers and runs the fixtures with networking disabled.
-  GitHub scopes that cache by branch: a pull request reads its own cache and
-  its base branch's, never another pull request's. CI therefore also builds on
-  pushes to `rewrite`, so a pull request that leaves the base image, snapshot
-  and package lock alone reuses the package layer and does not contact the
-  snapshot service. A cold build still depends on that service: on 3 December
-  2026 it returned 502 and 503 responses for over an hour and both cold builds
-  running at the time failed.
-  Refresh the snapshot, CA bootstrap pin and
-  package lock together. See [Ubuntu's snapshot documentation](https://snapshot.ubuntu.com/).
+  Refresh the snapshot, CA bootstrap pin and package lock together. See
+  [Ubuntu's snapshot documentation](https://snapshot.ubuntu.com/).
+- The `os-base` stage of `server/Dockerfile` holds everything that needs the
+  snapshot service: the Ubuntu base, `ubuntu.sources`, the CA bootstrap and the
+  locked package install. That stage is published as
+  `davesnowdon/nao-bridge:os-base-<snapshot>`, and `ARG OS_BASE` pins the
+  published image by digest. An ordinary build starts from it and never contacts
+  the snapshot service. On 3 December 2026 that service returned 502 and 503
+  responses for more than two hours and every build that installed the packages
+  failed.
+  The runtime stage compares the base image's package inventory and
+  `ubuntu.sources` with the files in the checkout, without the network, so a
+  base that lags behind the lock fails the build.
 
 Python dependencies are locked separately in `server/uv.lock` and
 `server/requirements.lock`. No experiment checkout is needed to build or test.
 The Python 2 qi wheel is pinned directly in the Dockerfile, outside those modern
 Python dependency locks. Its publication version is not a robot firmware version;
 compatibility must be checked separately on NAOqi 2.8 and 2.1 robots.
+
+## Refreshing the OS packages
+
+The snapshot service is needed only here.
+
+1. Change the base digest, `ubuntu.sources`, the CA bootstrap pin and
+   `os-packages.lock` together.
+2. Run `make test-container OS_BASE=os-base`. It installs the packages from the
+   snapshot service and runs the fixture suite on the result.
+3. Push the commit, then push a tag named after the snapshot, such as
+   `os-base-20261106T180000Z`. The "Publish OS base image" workflow builds the
+   `os-base` stage at that commit, pushes it to Docker Hub and prints the new
+   `ARG OS_BASE` line. A published tag is never rebuilt: add a suffix such as
+   `-2` to publish the same snapshot again.
+4. Set that line in `server/Dockerfile` and run `make test-container`.
 
 The [packaging report](../../docs/inverted-packaging-experiment.md) records the
 selection evidence and links to the historical harness and binary/media results.
