@@ -560,6 +560,10 @@ class AgentBackend:
     async def run_camera_feed(self, feed_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         return await self._rpc("command", "camera_feed", payload, feed_id, feed_id, timeout=None)
 
+    async def camera_feed_released(self, feed_id: str) -> bool:
+        result = await self._rpc("priority", "camera_feed_released", {"operation_id": feed_id})
+        return result.get("released") is True
+
     async def latest_camera_frame(
         self, feed_id: str, payload: dict[str, Any], after: int
     ) -> tuple[dict[str, Any], bytes] | None:

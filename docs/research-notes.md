@@ -76,8 +76,10 @@ physical transition effects on both supported firmware generations remain open.
 On NAO6/NAOqi 2.8.7.4, disabling Autonomous Life left the robot in a relaxed
 crouch and fresh state confirmed `life_state: disabled`. The API still reported
 `unknown` and quarantined motion. The operator verified the robot was stationary
-before the test bridge was restarted. The native transition acknowledgement
-and read-back need investigation with both firmware versions.
+before the test bridge was restarted. The later NAOv5 run recovered autonomy
+discovery on the same connection and acknowledged a 6.1-second disable through
+the public API. The revised deadline still needs testing on NAO6 and when
+re-enabling Life. [December hardware results](hardware-results-2026-12-02.md)
 [Supervised NAO6 smoke test](hardware-results-nao6-2026-11-29.md)
 
 ## FluentNao upstream

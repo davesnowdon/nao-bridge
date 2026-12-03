@@ -106,6 +106,7 @@ class Detector(object):
         self.memory, self.observe, self.clock, self.lock = memory, observe, clock, lock
         self.transition = threading.Lock()
         self.service = None
+        self.subscriber = None
         self.current = None
         self.enabled = self.closed = self.poisoned = False
         self.producer_id, self.revision, self.last_request = None, 0, None
@@ -131,7 +132,7 @@ class Detector(object):
             with self.lock:
                 if self.closed or not self.catalog["available"]:
                     raise FaceError("unsupported", "Vision detector unavailable")
-                if self.poisoned:
+                if self.poisoned and request["configuration"] is not None:
                     raise FaceError(self.kind + "_producer_unknown", "Detector needs agent recovery")
                 if self.producer_id is not None and self.producer_id != request["producer_id"]:
                     raise FaceError("resource_busy", "Vision detector belongs to another producer")
@@ -141,6 +142,7 @@ class Detector(object):
                     raise FaceError("stale_update", "Vision detector revision must increase")
                 if not authority():
                     raise FaceError("session_invalid", "Vision detector authority ended")
+                self.producer_id = request["producer_id"]
             config = request["configuration"]
             if config is not None:
                 if self.current is not None:
@@ -162,6 +164,7 @@ class Detector(object):
                 self.revision = int(request["revision"])
                 self.last_request = request
                 self.enabled = config is not None
+                self.poisoned = False
                 return self.snapshot()
         finally:
             self.transition.release()
@@ -178,7 +181,9 @@ class Detector(object):
                 camera = self.active_camera()
                 if camera is None or config["camera"] not in (None, camera):
                     raise FaceError("unsupported", "Requested camera is not configured on the native detector")
-            subscriber = self.memory.subscriber(self.event, _async=True).value(500)
+            if self.subscriber is None:
+                self.subscriber = self.memory.subscriber(self.event, _async=True).value(500)
+            subscriber = self.subscriber
         except FaceError:
             raise
         except Exception:

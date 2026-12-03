@@ -68,6 +68,7 @@ class _Capture(object):
         self._error = None
         self._closed = False
         self._register = None
+        self._preferences = None
         self._subscribe = None
         self._unsubscribe = None
         self._unregister = None
@@ -141,7 +142,9 @@ class AudioDevice(object):
                 try:
                     job._register = dispatch(self.session.registerService, job._name, job)
                     job._register.value(750)
-                    dispatch(self.service.setClientPreferences, job._name, SAMPLE_RATE, FRONT_CHANNEL, 0).value(750)
+                    job._preferences = dispatch(
+                        self.service.setClientPreferences, job._name, SAMPLE_RATE, FRONT_CHANNEL, 0)
+                    job._preferences.value(750)
                     job._subscribe = dispatch(self.service.subscribe, job._name)
                     job._subscribe.value(750)
                 except Exception:
@@ -179,6 +182,8 @@ class AudioDevice(object):
         if job is None:
             return True
         try:
+            if job._preferences is not None and not job._preferences.isFinished():
+                return False
             if job._subscribe is not None:
                 if not job._subscribe.isFinished():
                     return False

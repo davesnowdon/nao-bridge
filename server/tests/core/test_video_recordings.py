@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "clients" / "python"))
-from nao_bridge_client import AsyncNao, CameraRecordingSource, RecordingFailed  # noqa: E402
+from nao_bridge_client import AsyncNao, BridgeError, CameraRecordingSource, RecordingFailed  # noqa: E402
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "linux" or not shutil.which("ffmpeg") or not shutil.which("ffprobe"),
@@ -25,6 +25,43 @@ async def probe(path):
         timeout=5,
     )
     return json.loads(result)["streams"][0]
+
+
+async def test_recording_cleanup_is_quarantined_until_native_feed_release(socket_rig, tmp_path):
+    from nao_bridge.errors import BackendUnknown
+
+    async with socket_rig(asset_directory=tmp_path) as (url, core, backend), AsyncNao(url) as nao:
+        native_feed = backend.run_camera_feed
+        native_release = backend.camera_feed_released
+        cleanup = asyncio.Event()
+
+        async def late_cleanup(*args):
+            await native_feed(*args)
+            raise BackendUnknown("The native unsubscribe is still pending")
+
+        async def released(feed_id):
+            return cleanup.is_set() and await native_release(feed_id)
+
+        backend.run_camera_feed = late_cleanup
+        backend.camera_feed_released = released
+        recording = await nao.recordings.camera(duration=0.8)
+        with pytest.raises(RecordingFailed):
+            await recording.wait(timeout=5)
+        feed = core.camera_previews.feed
+        assert feed and feed.cleanup_unconfirmed
+        assert (await nao.robot.diagnostics())["quarantined_resources"]["vision.camera_feed"] == [
+            feed.id
+        ]
+        with pytest.raises(BridgeError, match="Camera feed"):
+            await nao.vision.capture("top", resolution="320x240")
+
+        cleanup.set()
+        async with asyncio.timeout(4):
+            while core.camera_previews.feed is not None:
+                await asyncio.sleep(0.02)
+        assert (await nao.vision.capture("top", resolution="320x240")).status == "succeeded"
+        assert "vision.camera_feed" not in (await nao.robot.diagnostics())["quarantined_resources"]
+        assert (await nao.recordings.get(recording.id)).status == "failed"
 
 
 async def test_video_and_preview_share_a_feed_and_publish_seekable_asset(socket_rig, tmp_path):

@@ -2885,9 +2885,11 @@ class Core:
         ]
         if unknown_observers:
             quarantined["sensors.sonar"] = unknown_observers
-        unknown_vision = self.vision_observers.unresolved(unknown_only=True)
-        if unknown_vision:
-            quarantined["vision.faces"] = unknown_vision
+        for kind, detector in self.vision_observers.detectors.items():
+            if unknown_vision := detector.unresolved(unknown_only=True):
+                quarantined["vision." + kind] = unknown_vision
+        if self.camera_previews.feed and self.camera_previews.feed.cleanup_unconfirmed:
+            quarantined["vision.camera_feed"] = [self.camera_previews.feed.id]
         return {
             "bridge_instance_id": self.instance,
             "connection_generation": self.generation,

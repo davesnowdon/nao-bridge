@@ -14,6 +14,7 @@ ABILITIES = {
 SETTINGS = set(ABILITIES) | set(["life_state", "breathing", "idle_posture", "awareness_running"])
 WRITABLE_LIFE_STATES = ("disabled", "solitary")
 LIFE_WRITE_TIMEOUT_MS = 8000
+MISSING_SERVICE_PROBES = 6
 LOG = logging.getLogger(__name__)
 
 LIFE_PROBES = [("life_state", "getState", "setState", [], "life_state")] + [
@@ -78,6 +79,7 @@ class Autonomy(object):
             for name in SETTINGS
         }
         self.pending = set(SETTINGS)
+        self.missing_probes = {}
         self.retry_seconds = 1.0
         self.publish_catalog = False
         self.discover()
@@ -86,9 +88,9 @@ class Autonomy(object):
     def discover(self):
         self.probe("ALAutonomousLife", LIFE_PROBES)
         self.probe("ALMotion", MOTION_PROBES)
-        if "basic_awareness" not in self.controls:
+        if "basic_awareness" not in self.controls and "basic_awareness" not in self.pending:
             self.probe("ALBasicAwareness", AWARENESS_PROBES)
-        elif "awareness_running" in self.pending:
+        elif "basic_awareness" in self.controls:
             self.pending.discard("awareness_running")
             self.catalog["awareness_running"] = dict(
                 self.catalog["awareness_running"], reason="native_control_unavailable")
@@ -99,11 +101,19 @@ class Autonomy(object):
             return
         try:
             service = self.session.service(service_name, _async=True).value(1000)
-        except Exception:
+        except Exception as error:
             LOG.debug("Autonomy service discovery unconfirmed for %s", service_name, exc_info=True)
+            absent = ("Cannot find service '%s' in index" % service_name) in str(error)
+            count = self.missing_probes.get(service_name, 0) + 1 if absent else 0
+            self.missing_probes[service_name] = count
             for name, _, _, _, _ in candidates:
-                self.catalog[name] = dict(self.catalog[name], reason="native_discovery_unconfirmed")
+                if count >= MISSING_SERVICE_PROBES:
+                    self.pending.discard(name)
+                    self.catalog[name] = dict(self.catalog[name], reason="native_control_unavailable")
+                else:
+                    self.catalog[name] = dict(self.catalog[name], reason="native_discovery_unconfirmed")
             return
+        self.missing_probes.pop(service_name, None)
         for name, getter, setter, args, mechanism in candidates:
             try:
                 getattr(service, setter)

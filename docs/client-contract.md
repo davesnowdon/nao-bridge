@@ -34,6 +34,7 @@ Clients may offer different language idioms but must preserve observable server 
 - Ignore unknown response fields. Preserve unknown error codes as a generic error with code/message/details and the HTTP status. Unknown event types may be exposed as generic events or skipped with an observable notification; never act on them automatically.
 - Treat unknown values in closed lifecycle enums, malformed required payloads, or inconsistent SSE/JSON event IDs as protocol errors. Do not infer successful completion. New request fields/options require capability support before sending them.
 - Check `/api/robot` before control. A different unsupported contract major prevents mutation; capabilities determine optional features within a supported major. Minor additive changes and patch fixes follow the API plan's compatibility rules. This policy applies to the new contract, not the removed v1 API.
+- Refresh cached capabilities on `robot.capabilities_changed`, including events in the current connection generation. Check current capabilities again after a stream reset.
 
 ## Connection and session recipe
 

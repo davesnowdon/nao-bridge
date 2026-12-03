@@ -1005,9 +1005,11 @@ HTTP response detaches the viewer and allows reattachment to a live preview.
 Use `POST /api/vision/previews/{id}/stop` with `{}` to release its demand.
 Identical settings share a feed, and a matching still capture uses its
 latest fresh RGB frame. Incompatible camera settings return `resource_busy`.
-The last stop reaches `stopped` after native cleanup is confirmed, and a lost
-confirmation reports `unknown` with the camera held until the connection
-generation changes. Session cleanup also stops its previews.
+The last stop reaches `stopped` after native cleanup is confirmed. If that
+confirmation is delayed, the preview reports `unknown` and diagnostics identify
+the held feed as `vision.camera_feed`. A late confirmation releases the feed
+for new requests and retains the previous preview outcome. Session cleanup also
+stops its previews.
 
 ```python
 from contextlib import closing
@@ -1063,9 +1065,12 @@ includes `source_readiness["vision.faces"]` for the owning session.
 `POST /api/vision/observers/{id}/stop` takes `{}` and returns 202. Closing or
 expiring a session releases its observers; the last release ends the native
 subscription. Robot-wide stop requests cleanup and reports unresolved observer
-IDs. Scoped motion stop leaves face observation running. An unknown cleanup
-requires agent recovery and explicit release of old-generation ownership. After
-an SSE gap, query the observer's status and use future events. Reconnecting
+IDs. Scoped motion stop leaves face observation running. The bridge retries an
+unconfirmed native unsubscribe on the same connection. A confirmed retry changes
+affected observers to `stopped`; until then, diagnostics identify the held
+detector. Unknown ownership from a lost connection still requires explicit
+release after recovery. After an SSE gap, query the observer's status and use
+future events. Reconnecting
 does not replay detections or recreate an observer.
 
 ### NAOmark landmark observations

@@ -1,5 +1,6 @@
 import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from nao_bridge.errors import BridgeError
@@ -38,3 +39,38 @@ def test_microphone_callback_rejects_unexpected_format_and_stops_accepting_data(
     callback.processRemote(1, 1, [20, 1], b"\x01\x00")
     with pytest.raises(microphone.MicrophoneError, match="Unexpected microphone audio format"):
         callback._window(0)
+
+
+def test_microphone_keeps_callback_registered_while_preferences_are_in_flight(microphone):
+    done = False
+    unregistered = []
+
+    def timeout(_):
+        raise RuntimeError("Future timed out")
+
+    preferences = SimpleNamespace(isFinished=lambda: done, value=timeout)
+    service = SimpleNamespace(
+        setClientPreferences=lambda *args: preferences,
+        subscribe=lambda *args: pytest.fail("Subscription preceded preferences completion"),
+    )
+    registered = SimpleNamespace(
+        isFinished=lambda: True, hasError=lambda: False, value=lambda *_: 7
+    )
+
+    def unregister(service_id, **kwargs):
+        unregistered.append(service_id)
+        return SimpleNamespace(value=lambda _: None)
+
+    session = SimpleNamespace(
+        service=lambda *args, **kwargs: SimpleNamespace(value=lambda _: service),
+        registerService=lambda *args: registered,
+        unregisterService=unregister,
+    )
+    device = microphone.AudioDevice(session, lambda: 0.0)
+    with pytest.raises(microphone.MicrophoneUnknown, match="cleanup is unconfirmed"):
+        device.feed(lambda blocks: None, lambda: True, lambda method, *args: method(*args))
+    assert not device.cleanup()
+    assert not unregistered
+    done = True
+    assert device.cleanup()
+    assert unregistered == [7]

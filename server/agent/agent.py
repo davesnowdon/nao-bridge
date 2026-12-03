@@ -90,6 +90,7 @@ class Agent(object):
         self.emergency_stop = threading.Event()
         self.events = queue.Queue(128)
         self.records = collections.OrderedDict()
+        self.capture_cleanup = {}
         self.dropped = 0
         self.recognition_cleanup = None
         self.sonar_cleanup = None
@@ -199,8 +200,8 @@ class Agent(object):
         while True:
             if capture:
                 adapter = getattr(self.driver, capture)
-                if adapter:
-                    adapter.cleanup()
+                if adapter and adapter.cleanup():
+                    self.confirm_capture_cleanup(capture, adapter)
             try:
                 request, replies = requests.get(timeout=0.1 if capture else None)
             except queue.Empty:
@@ -425,6 +426,7 @@ class Agent(object):
         except (CameraUnknown, MicrophoneUnknown) as error:
             with self.lock:
                 record.update(status="unknown", finished=monotonic())
+                self.capture_cleanup[source] = (adapter, record)
             self.reply(replies, request, "unknown", message=str(error))
             return
         finally:
@@ -435,6 +437,17 @@ class Agent(object):
                 result = {"cancelled": True, "dispatched": record["phase"] != "queued"}
             record.update(status="completed", result=result, finished=monotonic())
             self.reply(replies, request, result=result)
+
+    def confirm_capture_cleanup(self, source, adapter):
+        with self.lock:
+            pending = self.capture_cleanup.get(source)
+            if pending and pending[0] is adapter:
+                pending[1].update(status="completed", finished=monotonic(),
+                                  result={"cancelled": True, "cleanup_confirmed": True})
+                del self.capture_cleanup[source]
+            elif pending and getattr(self.driver, source) is adapter:
+                # The old adapter cannot acknowledge work on this connection.
+                del self.capture_cleanup[source]
 
     def run_playback(self, request, record, replies):
         adapter = self.driver.speaker
@@ -856,6 +869,12 @@ class Agent(object):
                             else:
                                 self.revoked[sid] = (monotonic(), self.epoch)
                                 self.reply(replies, request, result={"fenced": True, "epoch": self.epoch})
+                        elif lane == "priority" and action == "camera_feed_released":
+                            oid = request.get("payload", {}).get("operation_id")
+                            record = self.records.get(oid, {}) if valid_capture_id(oid) else {}
+                            released = (record.get("action") == "camera_feed"
+                                        and record.get("status") in ("completed", "rejected"))
+                            self.reply(replies, request, result={"released": released})
                         elif lane == "priority" and action in ("release_controls", "release_velocity_controls"):
                             try:
                                 sid = request.get("session_id")

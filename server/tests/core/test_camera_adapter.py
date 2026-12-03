@@ -1,5 +1,6 @@
 import importlib.util
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -177,6 +178,42 @@ def test_timed_out_cleanup_reuses_future_instead_of_requesting_duplicate_unsubsc
     pending.finish()
     assert adapter.cleanup()
     assert native.fixture.getSubscribers() == [native.foreign]
+
+
+def test_feed_retries_duplicate_timestamp_before_the_next_full_period(monkeypatch):
+    now = 0.0
+    reads = []
+    published = []
+
+    def sleep(duration):
+        nonlocal now
+        now += duration
+
+    @contextmanager
+    def source(*args):
+        yield None, None
+
+    def latest(*args):
+        reads.append(now)
+        # The robot's own cadence is slightly behind the first 5 Hz poll.
+        return {
+            "source_time": int((now + 0.001) / 0.22),
+            "acquisition_started": now,
+        }, b"frame"
+
+    adapter = camera.VideoDevice(Services(), lambda: now)
+    monkeypatch.setattr(camera.time, "sleep", sleep)
+    adapter.source = source
+    adapter.frame = latest
+    adapter.feed(
+        {"camera": "top", "resolution": "320x240", "frame_rate": 5},
+        lambda frame, pixels: published.append((now, frame["source_time"])),
+        lambda: len(published) < 4 and now < 2,
+        None,
+    )
+    assert [stamp for _, stamp in published] == [0, 1, 2, 3]
+    assert reads[2] - reads[1] <= 0.051
+    assert published[-1][0] < 0.8
 
 
 def test_lost_authority_during_acquisition_discards_frame_and_releases_only_own_handle():

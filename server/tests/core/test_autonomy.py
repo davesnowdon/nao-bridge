@@ -134,6 +134,34 @@ async def test_autonomy_catalog_refresh_keeps_session_and_admission_snapshot(rig
         assert backend.autonomy_state["life_state"] == "solitary"
 
 
+def test_awareness_discovery_is_independent_of_probe_order(native):
+    now = 0.0
+    looked_up = []
+
+    def service(name, **_):
+        looked_up.append(name)
+        if name == "ALAutonomousLife" and now >= 2:
+            return types.SimpleNamespace(value=lambda _: native.FixtureAutonomy())
+        raise RuntimeError(f"Cannot find service '{name}' in index")
+
+    control = native.Autonomy(
+        types.SimpleNamespace(service=service),
+        lambda proxy, name, *args: getattr(proxy, name)(*args),
+        clock=lambda: now,
+    )
+    assert control.catalog["life_state"]["reason"] == "native_discovery_unconfirmed"
+    now = 2.0
+    control.sample()
+    assert control.catalog["basic_awareness"]["status"] == "available"
+    assert control.catalog["awareness_running"]["status"] == "unavailable"
+    assert "ALBasicAwareness" not in looked_up
+    for _ in range(7):
+        now += 31
+        control.sample()
+    assert control.catalog["breathing"]["reason"] == "native_control_unavailable"
+    assert looked_up.count("ALMotion") == native.MISSING_SERVICE_PROBES
+
+
 @pytest.mark.parametrize(
     "settings",
     [
