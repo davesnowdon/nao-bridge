@@ -41,8 +41,8 @@
 - The `os-base` stage of `server/Dockerfile` holds everything that needs the
   snapshot service: the Ubuntu base, `ubuntu.sources`, the CA bootstrap and the
   locked package install. That stage is published as
-  `davesnowdon/nao-bridge:os-base-<snapshot>`, and `ARG OS_BASE` pins the
-  published image by digest. An ordinary build starts from it and never contacts
+  `davesnowdon/nao-bridge-os-base:<snapshot>`, in a repository separate from the
+  bridge image, and `ARG OS_BASE` pins the published image by digest. An ordinary build starts from it and never contacts
   the snapshot service. On 3 December 2026 that service returned 502 and 503
   responses for more than two hours and every build that installed the packages
   failed.
@@ -64,9 +64,10 @@ The snapshot service is needed only here.
    `os-packages.lock` together.
 2. Run `make test-container OS_BASE=os-base`. It installs the packages from the
    snapshot service and runs the fixture suite on the result.
-3. Push the commit, then push a tag named after the snapshot, such as
+3. Push the commit, then push a Git tag named after the snapshot, such as
    `os-base-20261106T180000Z`. The "Publish OS base image" workflow builds the
-   `os-base` stage at that commit, pushes it to Docker Hub and prints the new
+   `os-base` stage at that commit, pushes it to Docker Hub as
+   `davesnowdon/nao-bridge-os-base:20261106T180000Z` and prints the new
    `ARG OS_BASE` line. A published tag is never rebuilt: add a suffix such as
    `-2` to publish the same snapshot again.
 4. Set that line in `server/Dockerfile` and run `make test-container`.
