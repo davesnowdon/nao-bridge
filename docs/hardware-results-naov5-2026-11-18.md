@@ -1,4 +1,4 @@
-# NAOv5 compatibility checks — 18 November 2026
+# NAOv5 compatibility checks, 18 November 2026
 
 The same image used for the [NAO6 tests](hardware-results-2026-11-18.md) connected
 to a user-identified NAOv5 reporting **NAOqi 2.1.4.13**. Initial speech and touch
@@ -20,7 +20,7 @@ The robot used Wi-Fi; the test host used wired Ethernet.
 | Front/middle/rear head touch to two subscribers | Passed |
 | Remaining subscriber after deleting the other | Interrupted by connection loss; incomplete |
 | SSE reconnect and fresh touch | Deferred at user's request |
-| Final session cleanup | Returned session_invalid after connection loss; no active operation, stream, subscription or quarantine remained in diagnostics |
+| Final session cleanup | Returned `session_invalid` after connection loss; no active operation, stream, subscription or quarantine remained in diagnostics |
 | Load, Python-client and injected process-fault checks | Not run on this robot |
 | Hand-back sensors and foot bumpers | Not yet tested; two direct SDK probes could not establish a connection |
 
@@ -64,7 +64,7 @@ package bootstraps HTTPS; signed apt metadata remains required.
 The fresh snapshot build and native container suite passed locally; both GitHub
 CI jobs passed on `53f31c4`. Its rebuilt image is
 `sha256:0ecdd03a81efbbfa9a50c94d98dfc02314fd8d5228da3474e771f6fc78155ea4`.
-The hardware results above used the earlier image, not this rebuilt artifact.
+The hardware results above used the earlier image, not this rebuilt artefact.
 No application, SDK, interpreter or locked OS package versions changed.
 
 Raw reports and diagnostics remain local in the ignored hardware-results directory.

@@ -4,7 +4,7 @@
 
 - `collect_legacy.py` runs under Python 2 in the pinned donor image. It copies the
   interpreter, standard library and their required private libraries, retains
-  package copyright notices, and writes a dependency manifest. Dependency lookup
+  package copyright notices and writes a dependency manifest. Dependency lookup
   excludes the donor's SDK search path. The superseded SDK, its SONAME aliases and
   donor C++/GCC runtimes are not copied; the maintained base supplies glibc,
   `libstdc++` and `libgcc_s`. The donor's `libcrypt` and `libnsl` are also excluded;
@@ -35,6 +35,13 @@
   Native CI allows 40 minutes for a cold build and the fixture suite. A cold
   CI build previously spent nearly 25 minutes downloading snapshot packages.
   CI caches BuildKit layers and runs the fixtures with networking disabled.
+  GitHub scopes that cache by branch: a pull request reads its own cache and
+  its base branch's, never another pull request's. CI therefore also builds on
+  pushes to `rewrite`, so a pull request that leaves the base image, snapshot
+  and package lock alone reuses the package layer and does not contact the
+  snapshot service. A cold build still depends on that service: on 3 December
+  2026 it returned 502 and 503 responses for over an hour and both cold builds
+  running at the time failed.
   Refresh the snapshot, CA bootstrap pin and
   package lock together. See [Ubuntu's snapshot documentation](https://snapshot.ubuntu.com/).
 

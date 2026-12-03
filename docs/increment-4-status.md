@@ -1,6 +1,6 @@
 # Increment 4 implementation
 
-This branch continues the [increment 4 delivery plan](delivery-plan.md#increment-4--expression-composition-media-and-complete-release)
+This branch continues the [increment 4 delivery plan](delivery-plan.md#increment-4-expression-composition-media-and-complete-release)
 on `rewrite` after PRs #38 and #40. Physical acceptance remains open on
 NAO6/NAOqi 2.8 and NAOv5/NAOqi 2.1.
 
@@ -16,7 +16,7 @@ open.
 ## Lights
 
 Contract 1.10.0 delivers common light groups, bounded color/brightness fades,
-shared light samples, and sync/async Python SDK helpers. Discovery and ownership
+shared light samples and sync/async Python SDK helpers. Discovery and ownership
 use actual native group membership. A combined eye group holds both eye
 resources, and disjoint groups can run concurrently. Successful fades retain
 ownership for the session. Session cleanup leaves the resulting light levels
@@ -29,12 +29,12 @@ fence queued work. An in-flight fade retains ownership until confirmed completio
 or explicit recovery.
 
 The native-container suite exercised RGB and monochrome writes and read-back,
-mixed group levels, and light samples over SSE using SDK-independent HTTP.
+mixed group levels and light samples over SSE using SDK-independent HTTP.
 `make check` passed 612 server/integration tests and 47 SDK tests, with
-coverage of resource overlap, cancellation, session cleanup, and both Python
+coverage of resource overlap, cancellation, session cleanup and both Python
 clients. The contract compatibility guard passed against PR #38.
 
-Physical acceptance still needs to confirm group discovery, color and brightness
+Physical acceptance still needs to confirm group discovery, colour and brightness
 on both robots, the effect of robot-side autonomous changes, and the response
 when a fade is interrupted.
 
@@ -68,12 +68,12 @@ The contract guard passed against PR #38 and contract 1.10.0.
 See the [speech contract](http-api.md#speech) and the
 [NAOqi local animated-speech configuration](https://doc.aldebaran.com/2-8/naoqi/audio/alanimatedspeech-api.html).
 
-## Installed behaviors
+## Installed behaviours
 
-Contract 1.12.0 adds paginated installed behavior discovery, observed running
+Contract 1.12.0 adds paginated installed behaviour discovery, observed running
 sets over HTTP/SSE and sync/async Python support. The private agent reads the
-installed catalog once per connection. Bounded pages avoid oversized IPC
-frames, including when the robot has a large catalog. Discovery and
+installed catalogue once per connection. Bounded pages avoid oversized IPC
+frames, including when the robot has a large catalogue. Discovery and
 observation are independent of the native run acceptance gate.
 
 Runs reserve speech output and all discovered joint, locomotion and light
@@ -88,18 +88,18 @@ start/end observations and named cancellation. The contract guard passed
 against PR #38 and contract 1.11.0.
 
 On each physical robot, acceptance still needs to verify discovery, running
-callbacks, observed completion of chosen installed behaviors and the
-distinction between the named behavior ending and its physical effects.
+callbacks, observed completion of chosen installed behaviours and the
+distinction between the named behaviour ending and its physical effects.
 Physical runs remain gated.
 
-See [installed behaviors](http-api.md#installed-behaviors) and the
-[NAOqi behavior manager API](https://doc.aldebaran.com/2-8/naoqi/core/albehaviormanager-api.html).
+See [installed behaviours](http-api.md#installed-behaviours) and the
+[NAOqi behaviour manager API](https://doc.aldebaran.com/2-8/naoqi/core/albehaviormanager-api.html).
 
 ## Built-in gestures
 
-Contract 1.13.0 adds wave, nod, and shake discovery and finite execution
+Contract 1.13.0 adds wave, nod and shake discovery and finite execution
 through HTTP and both Python clients. Gesture resources come from the
-variant and the discovered joint catalog. Wave and head motion can
+variant and the discovered joint catalogue. Wave and head motion can
 reserve disjoint joints, and plain speech and eye lighting can run
 alongside a wave. Trajectories start at the observed pose, validate
 waypoints against discovered limits, and end at the starting pose on a
@@ -113,7 +113,7 @@ a wave alongside plain speech and eye lighting, and confirmed cancellation
 of a separate wave. The contract guard passed against PR #38 and 1.12.0.
 
 Physical gesture timing, position and cancellation are still open on both robot generations.
-The tested waveform parameters, posture bounds, and gesture gate should
+The tested waveform parameters, posture bounds and gesture gate should
 be assessed on actual robots before enabling execution.
 
 See [gesture discovery and execution](http-api.md#built-in-gestures) and
@@ -123,7 +123,7 @@ and [2.8](https://doc.aldebaran.com/2-8/family/nao_technical/bodyparts_naov6.htm
 ## Server-side sequences
 
 Contract 1.14.0 adds the portable schema, dry validation, the pure Python
-builder, and sync/async execution. Validation checks each action and the
+builder and sync/async execution. Validation checks each action and the
 whole resource graph, with an estimated timeline and explicit unknowns.
 Sequence admission reserves history and the peak native command count
 alongside resources. Children recheck live prerequisites, and each child
@@ -164,17 +164,17 @@ establishes a baseline after each connection generation change.
 The native-container conformance scenario applied the interactive and
 presentation profiles and received the observed life and awareness changes
 over SSE. The HTTP tests exercised strict rejection, the legacy fallback,
-partial reporting, and idempotency. Both clients exercised discovery and
+partial reporting and idempotency. Both clients exercised discovery and
 application against the HTTP service.
 
 Contract 1.16.0 adds guarded opt-in restoration on orderly close and lease
-expiry. Restoration uses fresh agent read-back, same-generation authority,
-and the usual reservations. The cleanup operation records restored, skipped,
+expiry. Restoration uses fresh agent read-back, same-generation authority
+and the usual reservations. The cleanup operation records restored, skipped
 and unknown settings. Both Python clients retain the cleanup operation for
 inspection after the context ends. Explicit revocation skips restoration.
 The combined-container fixture applied a profile and restored life to its
 previous value on close. Focused tests cover lease expiry, external change,
-an old fence epoch, reconnect, and priority stop before a restore dispatch.
+an old fence epoch, reconnect and priority stop before a restore dispatch.
 Physical verification of profile and restoration effects remains pending.
 See [autonomy profiles](http-api.md#autonomy-profiles) and
 [guarded restoration](http-api.md#guarded-restoration).
@@ -197,7 +197,7 @@ from autonomy cleanup. Physical presentation effects remain pending.
 The Python 2 agent can now keep one named video-device subscription open and
 acquire at 1–5 frames per second on its dedicated camera worker. It suppresses
 duplicate native timestamps when available. Still capture uses the same
-subscription, read-back, and cleanup code. The bridge transfers RGB pixels and
+subscription, read-back and cleanup code. The bridge transfers RGB pixels and
 frame metadata together through a single atomic latest-frame slot. Each frame
 is tagged with the feed ID and a sequence number, so a reader can detect gaps
 and reject data from an old feed.
@@ -206,7 +206,7 @@ The pinned SDK fixture delivered successive VGA frames while all four ordinary
 command workers were occupied. Scoped cancellation ended the feed and a
 new still capture succeeded. These checks cover acquisition and handoff in
 the container. Both supported robot generations still need camera rate,
-timestamp, and concurrent-use measurements.
+timestamp and concurrent-use measurements.
 
 [NAOqi 2.1 video API](https://doc.aldebaran.com/2-1/naoqi/vision/alvideodevice-api.html)
 and [NAOqi 2.8 image acquisition](https://doc.aldebaran.com/2-8/dev/python/examples/vision/get_image.html).
@@ -231,17 +231,17 @@ Contract 1.18.0 adds the `camera` recording source and the `recordings.camera`
 capability. The Linux runtime remuxes JPEG frames from the shared camera feed
 into seekable MJPEG AVI. Each recording reserves its maximum asset size,
 and the writer enforces it through both frame admission and a file size
-limit on FFmpeg. Finalization hashes the bytes after FFmpeg seals the file
-and its index. Preview, still capture, and matching recordings use the same
-acquisition. Frame gaps and size limits finalize the captured frames as
+limit on FFmpeg. Finalisation hashes the bytes after FFmpeg seals the file
+and its index. Preview, still capture and matching recordings use the same
+acquisition. Frame gaps and size limits finalise the captured frames as
 partial assets with explicit error and gap metadata.
 
-The SDK fixture verifies decoding, seeking, and playable partial output
+The SDK fixture verifies decoding, seeking and playable partial output
 after a missing frame or a size limit. Raw HTTP verifies the AVI signature,
-checksum, and range response. The native container fixture kills the API
+checksum and range response. The native container fixture kills the API
 during sample and video recording and verifies recovery of both partial
 assets on restart. The NAO6 smoke test produced a decodable partial clip. Sustained
-camera rate, timing, and throughput remain open on both robot generations.
+camera rate, timing and throughput remain open on both robot generations.
 See [camera video recording](http-api.md#camera-video-recording).
 
 ### Native microphone acquisition
@@ -256,10 +256,10 @@ reacquisition while all four command workers are occupied.
 
 Contract 1.19.0 adds `recordings.microphone` and the `microphone` recording
 source to HTTP and both Python clients. WAV assets use the recording quota,
-retention, checksums, ranged downloads, and partial-asset lifecycle. On
+retention, checksums, ranged downloads and partial-asset lifecycle. On
 restart, storage derives the header and frame count from the intact PCM.
 Both Python clients record through the public API in socket tests. Raw HTTP
-verifies the WAV header, checksum and byte ranges, and the native fixture
+verifies the WAV header, checksum and byte ranges; the native fixture
 recovers a playable partial WAV after killing the API process.
 See [microphone recording](http-api.md#microphone-recording).
 
@@ -272,13 +272,13 @@ See the [NAOqi remote microphone example](https://doc.aldebaran.com/2-5/dev/pyth
 ### WAV audio upload
 
 Contract 1.20.0 accepts bounded PCM WAV uploads as immutable assets. The
-bridge validates RIFF framing, sample format, duration, and frame alignment
+bridge validates RIFF framing, sample format, duration and frame alignment
 before publication. Uploads share asset quotas and leave robot command
 admission available while storage completes. Both Python clients expose
 upload, and an explicit async retry preserves the original binary request.
-Raw HTTP conformance verifies the upload, digest, identical retry, and
+Raw HTTP conformance verifies the upload, digest, identical retry and
 download in the pinned container. Local tests cover competing requests,
-lost responses, malformed files, byte limits, and storage recovery.
+lost responses, malformed files, byte limits and storage recovery.
 See [audio upload](http-api.md#audio-upload).
 
 ### WAV playback
@@ -302,12 +302,12 @@ See [audio playback](http-api.md#audio-playback).
 Contract 1.22.0 adds managed NAOmark detection through the existing vision
 observer routes and `vision.detections` SSE event. Each detector maintains
 its own native subscription and producer revision. The bridge sends angular
-geometry, marker codes, the reported camera, and source timestamps. It
+geometry, marker codes, the reported camera and source timestamps. It
 gates availability on native extractor and camera discovery.
 
 The pinned fixture exercises native face and landmark producers together,
 including face teardown while landmark events continue. Physical marker
-delivery, camera naming, and concurrent use still need NAOqi 2.1 and 2.8
+delivery, camera naming and concurrent use still need NAOqi 2.1 and 2.8
 coverage. See [landmark observations](http-api.md#naomark-landmark-observations)
 and the [NAOqi landmark example](https://doc.aldebaran.com/2-8/dev/python/examples/vision/landmark.html).
 
@@ -316,31 +316,31 @@ and the [NAOqi landmark example](https://doc.aldebaran.com/2-8/dev/python/exampl
 Contract 1.23.0 adds `vision.people` discovery and managed visible-person
 frames through the shared vision observer API. The adapter uses native
 camera selection and filters the reported camera when requested. It forwards
-native tracks, angles, and available range over SSE. Availability depends on
+native tracks, angles and available range over SSE. Availability depends on
 the robot exposing `ALPeoplePerception`.
 
 The pinned fixture covers subscription, filtering, frame delivery without a
-fixed camera query, missing range, and teardown. Physical detections and range
+fixed camera query, missing range and teardown. Physical detections and range
 quality on both robot generations remain open. See
 [people observations](http-api.md#people-observations) and the
 [NAOqi 2.1 people perception API](https://doc.aldebaran.com/2-1/naoqi/peopleperception/alpeopleperception-api.html).
 
 ### Head-only face tracking
 
-Contract 1.24.0 defines managed face trackers through HTTP, SSE, and both
+Contract 1.24.0 defines managed face trackers through HTTP, SSE and both
 Python clients. Tracking reserves both head joints and uses a dedicated
 agent worker. The agent checks Head mode and the effector, confirms an
-idle tracker, and owns only the face registration it creates. Scoped stop
-checks native inactivity, applies a measured hold, and removes that
+idle tracker and owns only the face registration it creates. Scoped stop
+checks native inactivity, applies a measured hold and removes that
 registration. Unconfirmed outcomes keep the head reservation fenced.
 
-The pinned fixture reports searching, tracking, and lost states and
+The pinned fixture reports searching, tracking and lost states and
 confirms scoped teardown and measured hold with ordinary command workers
-occupied. Raw HTTP covers creation retry, ownership, and the final stop
+occupied. Raw HTTP covers creation retry, ownership and the final stop
 result. Local tests cover uncertain cleanup and foreign target preservation.
 
 Real robot dispatch remains disabled until the hardware acceptance checks
-cover head motion, scoped stop, and hold on NAOqi 2.1 and 2.8. See
+cover head motion, scoped stop and hold on NAOqi 2.1 and 2.8. See
 [head-only face tracking](http-api.md#head-only-face-tracking) and the
 [NAOqi tracker API](https://doc.aldebaran.com/2-8/naoqi/trackers/altracker-api.html).
 
@@ -348,8 +348,8 @@ cover head motion, scoped stop, and hold on NAOqi 2.1 and 2.8. See
 
 Recorder displays and explicitly applies the bridge's manual autonomy profile.
 The browser can capture a camera AVI or microphone WAV alongside its existing
-joint-sample workflow, request early finalization, download a checksum-verified
-clip, and play a WAV through the robot's speaker operation.
+joint-sample workflow, request early finalisation, download a checksum-verified
+clip and play a WAV through the robot's speaker operation.
 
 Wanderer can inspect and explicitly apply the same profile while idle. It saves
 a verified camera clip alongside its still-image workflow when recording is
@@ -376,7 +376,7 @@ stop, and microphone admission while callbacks are unverified.
 
 Contract 1.25.0 adds the `point` gesture for either arm. It uses the same
 guarded trajectory and ownership path as wave. Local tests cover mirroring,
-the held pose, and return to the measured start. Raw HTTP on the production
+the held pose and return to the measured start. Raw HTTP on the production
 SDK fixture verified discovery, resources and native completion. Physical
 gesture dispatch remains gated. Both Python clients also expose read-back
 of a previously created camera preview by ID in the owning session.
@@ -385,11 +385,11 @@ Container replacement with a named asset volume retained a 9,749-byte NDJSON
 recording with the same SHA-256. Both old process-local IDs returned 404.
 The optional hardware acceptance run now checks back-of-hand and foot-bumper
 state together with two subscription streams. See the [API coverage map](api-coverage.md),
-[release evidence](release-readiness.md), and [guided contact checks](hardware-acceptance.md#optional-hand-and-foot-contacts).
+[release evidence](release-readiness.md) and [guided contact checks](hardware-acceptance.md#optional-hand-and-foot-contacts).
 
 Run `make soak-container` to start the isolated 30-minute native fixture
 workload. It records API/agent RSS and thread counts, scoped stop and command
-latency, stream cleanup, quota rejection and recovery, and checksum/range
+latency, stream cleanup, quota rejection and recovery, plus checksum/range
 verification of sample, camera and microphone assets. `SOAK_SECONDS=12` runs
 a short rehearsal for harness changes.
 
@@ -409,7 +409,7 @@ the new point gesture and direct measured-pose playback workflow.
 | Scoped motion stop | 266 confirmed stops, 110.10 ms p95 and 124.54 ms maximum from HTTP request to confirmed outcome. |
 | Threads and subprocesses | API 6 at baseline, 10 peak, 7 after cleanup. Agent 70, 71, 70. The API peaked at three child processes and ended with the agent only. |
 | Resident memory | API 63,548 / 70,060 / 70,016 KiB at baseline/peak/after cleanup. Agent 33,208 / 96,708 / 95,176 KiB. |
-| Cleanup | The native callback count returned to the baseline of 15. No stream, recording, or operation remained active. Bridge and connection identity stayed the same during the workload. |
+| Cleanup | The native callback count returned to the baseline of 15. No stream, recording or operation remained active. Bridge and connection identity stayed the same during the workload. |
 
 The agent's RSS continued rising near the end of this initial run. Repeated
 speech with an active vocabulary listener reproduced much of that growth.
@@ -443,8 +443,8 @@ stop time, media timing and measured hold remain hardware checks.
 - Head tracking needs an in-flight priority-stop check. The native worker
   observes the stop flag and calls `stopTracker` on teardown. Measure when stop
   reaches the tracker and when head movement actually ceases.
-- Operation and session stops for installed behaviors request `stopBehavior`.
-  Verify that both the selected behavior and the motion it started have stopped.
-- If `runBehavior` returns while the behavior remains active, the bridge reports
+- Operation and session stops for installed behaviours request `stopBehavior`.
+  Verify that both the selected behaviour and the motion it started have stopped.
+- If `runBehavior` returns while the behaviour remains active, the bridge reports
   an unknown outcome. Verify how to stop and reconcile that native path safely
-  before enabling behavior execution on either firmware generation.
+  before enabling behaviour execution on either firmware generation.

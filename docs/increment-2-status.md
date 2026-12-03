@@ -1,24 +1,24 @@
 # Increment 2 implementation
 
-Software work is authorized without a connected robot. The full acceptance scope
+Software work is authorised without a connected robot. The full acceptance scope
 is [delivery-plan.md](delivery-plan.md#increment-2-recorder-foundation), not just
-the first contact-sensor change. Physical motion, controlled hold, and source
+the first contact-sensor change. Physical motion, controlled hold and source
 sampling rates remain unverified until hardware acceptance; discovery retains
 `hardware_verified: false`.
 
 Use `--hand-foot-only` for a focused check of each hand back and foot bumper
 in fresh state and two simultaneous SSE streams on the candidate image, or
 `--hand-foot` to include those contacts in the full guided run.
-The focused CLI rehearsal passed all four contacts and session cleanup against
+The focused command-line rehearsal passed all four contacts and session cleanup against
 the pinned native fixture. It also passed against increment-2 candidate `1e8cf5d`
 with contract 1.1.0. This candidate advertises the `touch` state field and sensor
-ID. Later catalogs also supply an explicit state path. Integrated physical
+ID. Later catalogues also supply an explicit state path. Integrated physical
 checks remain pending on both firmware generations.
 [Increment-2 candidate](https://github.com/davesnowdon/nao-bridge/pull/37) ·
 [Hardware acceptance runner](hardware-acceptance.md#optional-hand-and-foot-contacts)
 
 The direct HTTP Recorder scenario captures three measured `HeadYaw` and `LHand`
-poses, round-trips the portable JSON, and plays it as one timed operation using
+poses, round-trips the portable JSON and plays it as one timed operation using
 only the selected joints. It also verifies a checksummed sample asset when storage
 is available. [Direct conformance runner](../scripts/conformance.py)
 
@@ -29,7 +29,7 @@ lookups and 1,548 KiB with subscriber reuse. The adapter now retains up to two
 ALMemory subscriber proxies while recognition is configured. Each revision
 still replaces its signal links and rejects callbacks from older revisions.
 Stopping recognition releases both links and proxies. The recognition tests
-verify reuse, stale callback rejection, cleanup, and later reacquisition.
+verify reuse, stale callback rejection, cleanup and later reacquisition.
 
 | Deliverable | Software status | Physical acceptance |
 | --- | --- | --- |
@@ -40,9 +40,9 @@ verify reuse, stale callback rejection, cleanup, and later reacquisition.
 | Owned latest-value setpoints, TTL, cancellation/hold | HTTP lifecycle, native/fake backends, bounded forwarding and sync/async Python scopes implemented | Hold must remain unadvertised until verified |
 | Same-session validated finite-motion replacement | Implemented; validation, bounded admission and reserved handoff | Physical stop before replacement pending |
 | Explicit autonomy settings for manual capture | Implemented; discovery, observed state, per-setting results and ownership | Effects and firmware-specific availability pending |
-| Shared joint/touch/battery sampling; posture/fall events | Implemented with independent bounded acquisition workers and connection fencing | Rate/skew and source behavior pending |
+| Shared joint/touch/battery sampling; posture/fall events | Implemented with independent bounded acquisition workers and connection fencing | Rate/skew and source behaviour pending |
 | Vocabulary listeners and speech suppression | HTTP/SSE lifecycle, sharing, cleanup, speech suppression and sync/async Python handles implemented | Pending |
-| Bounded sample recordings and finalized assets/checksums/ranges | HTTP lifecycle, bounded shared-feed writer, gap records, retained assets and sync/async SDK with verified/resumable downloads implemented | Real acquisition pending |
+| Bounded sample recordings and finalised assets/checksums/ranges | HTTP lifecycle, bounded shared-feed writer, gap records, retained assets and sync/async SDK with verified/resumable downloads implemented | Real acquisition pending |
 | Public-API Recorder example and raw-HTTP acceptance scenario | Local browser example uses public SDK for capture/editing/playback, scoped sliders, voice/touch and explicit recording conversion; raw HTTP scenarios implemented | Three-pose replay pending |
 
 Further increment-3/4 software work can follow. Network-loss and Apple Silicon
@@ -50,11 +50,11 @@ acceptance are deferred by the user. A software pass does not complete those gat
 
 The asset-store foundation uses per-file JSON manifests, exclusive directory
 ownership, byte/count admission limits, incremental SHA-256 and immutable final
-content. It refuses to serve unfinished files. A finalized partial recording is
+content. It refuses to serve unfinished files. A finalised partial recording is
 retained with an error; interrupted NDJSON tails are truncated to the last complete
 line before hashing. Startup reconciles write/rename/metadata/deletion windows,
-checks existing finalized contents, and accounts for surviving partial bytes before
-admission. Corrupt/unaccounted files fail storage initialization without silent deletion; uncertain
+checks existing finalised contents and accounts for surviving partial bytes before
+admission. Corrupt/unaccounted files fail storage initialisation without silent deletion; uncertain
 new-file admission blocks further reservations until storage recovery. Active
 writers and open download readers prevent deletion/expiry. Unexpired assets are
 never evicted for quota. Quotas cover content bytes; bounded manifests are additional
@@ -75,14 +75,14 @@ explicit gap rows and an end row. Rate selection skips intermediate acquisitions
 without inventing interpolated samples; missed/overflowed observations remain gaps.
 The initial snapshot and subsequent groups retain their source quality/windows.
 Gaps produce an explicitly partial asset and failed operation; normal duration/stop
-produces a completed asset, and operation cancellation finalizes before reporting
+produces a completed asset, and operation cancellation finalises before reporting
 cancelled. Session expiry/connection loss retains partial data without automatic resume.
 
 Quota and live/history limits are checked before accepting an operation. Priority
-stop reaches native actuators before waiting for storage finalization. A blocked
+stop reaches native actuators before waiting for storage finalisation. A blocked
 writer retains its bounded slot; cleanup reports its unresolved operation rather
-than assuming the file finalized. Filesystem failure blocks new recordings; storage
-startup failure leaves robot control available. A successful partial finalization
+than assuming the file finalised. Filesystem failure blocks new recordings; storage
+startup failure leaves robot control available. A successful partial finalisation
 remains downloadable after a later write failure.
 
 Assets expose paginated list/metadata/delete, `asset.created` events and immutable binary content with SHA-256 ETag,
@@ -100,7 +100,7 @@ suite passed 52 tests. Cases cover explicit bounds, quota, gaps, overflowed SSE,
 blocked writes with priority-stop ordering, cancellation/session cleanup, expiry,
 storage failure isolation, paginated metadata/events, ranges, slow/disconnected
 downloads and API restart. The production native container suite passed shared
-SDK acquisition into NDJSON, checksums/ranges, retained finalized assets, and an
+SDK acquisition into NDJSON, checksums/ranges, retained finalised assets and an
 API kill during recording recovered as partial. The contract compatibility guard
 passed. No physical robot was contacted; actual source timing and motion remain
 hardware gates.
@@ -117,15 +117,15 @@ joint state is stale; observer tabs never adopt that heartbeat. Hardware availab
 still comes from the bridge's unverified-hold gate. A lost command acceptance blocks
 further commands until deliberate reconciliation/cleanup; no action is replayed.
 
-The example records/downloads samples, displays gaps, and requires selection of one
+The example records/downloads samples, displays gaps and requires selection of one
 continuous segment before conversion. It retains observed acquisition times, rejects
-unavailable measured joints, and never resamples across gaps. UI editing/input policy
+unavailable measured joints and never resamples across gaps. UI editing/input policy
 and conversion code stay outside the bridge and SDK. A legacy Recorder port is
 outside this small example's scope.
 
 Recorder validation: full `make check` passed 383 server/integration and 47 client
 tests plus lint/types, including the example's separate environment. The final
-lost-acceptance/unknown-cleanup guards and serialized disconnect passed all 15 focused example tests
+lost-acceptance/unknown-cleanup guards and serialised disconnect passed all 15 focused example tests
 and example type checking. Cases cover the three-pose capture/edit/JSON/playback
 workflow, exactly one trajectory submission, voice/touch suppression, gaps, manual
 configuration, browser expiry, stale state, stop during preparation, recordings and
@@ -166,7 +166,7 @@ remain outstanding.
 
 The `--sample-timing` mode rehearsed the planned measurement against the exact
 increment-2 candidate `1e8cf5d`. One 10.09-second native fixture run captured
-102 fresh SSE frames at 10.01 Hz. The observed sensor, joint, and motion sample
+102 fresh SSE frames at 10.01 Hz. The observed sensor, joint and motion sample
 rates were 7.71, 9.29, and 8.29 Hz, with p95 acquisition-start skew of 101.89 ms.
 The report records group age and coalescing too. Collect the same evidence on
 both robots for physical acceptance.
@@ -182,7 +182,7 @@ per-group failure. Existing native motion, controls, observations, stream load a
 process-recovery checks still pass. No robot was contacted.
 
 Recognition adapter foundation: optional read-only discovery, bounded exact-phrase
-vocabulary, serialized pause/configure/resume, revision-tagged callbacks and named
+vocabulary, serialised pause/configure/resume, revision-tagged callbacks and named
 subscription cleanup are implemented. Native readiness is observed separately from
 configuration completion; missing readiness stays `warming`. Existing external
 recognition activity or unknown engine state is rejected before mutation. Invalid
@@ -223,7 +223,7 @@ Python now exposes owned sync/async listener handles, configuration/manual pause
 readiness and configuration waits, typed payloads and scoped stop. Omitted options
 remain server defaults. Wait timeout/cancellation leaves the listener active;
 scope exit or parent-session cleanup stops it. Handles stay pinned to their original
-session, never resurrect listeners, and surface uncertain cleanup. Lost creation
+session, never resurrect listeners and surface uncertain cleanup. Lost creation
 replies require explicit identical-key retry; lost PATCH replies require GET
 reconciliation. The tests cover real HTTP/SSE with the fake backend, including
 sharing, manual pause during speech, warming without readiness, stale handles,
@@ -233,7 +233,7 @@ client tests, with lint and type checks. Production/native code was unchanged by
 that step; the preceding native-container evidence remains applicable.
 
 Contact foundation validation: `make check` passed 93 server/integration and 23
-client tests, lint, and type checks. The compatibility guard passed for additive
+client tests, lint and type checks. The compatibility guard passed for additive
 contract 1.1.0. `make test-container` passed all production native-fixture checks,
 including independent press/release state and events for all 11 contacts, eight
 streams, cancellation, watchdog/agent/API loss, and cleanup. No robot was contacted.
@@ -250,9 +250,9 @@ Finite motion validation: the full suite passed 114 server/integration and 30 cl
 tests plus lint/types; the additional coupled-stop regression and contract tests
 passed (21 targeted tests). Native container checks cover three timed poses,
 concurrent speech and fresh state during two motions, cancellation of one motion
-without stopping its sibling, priority stop, and unchanged stiffness. Validation
+without stopping its sibling, priority stop and unchanged stiffness. Validation
 rejects unknown/out-of-range/coupled targets and non-increasing timelines before
-dispatch. Physical behavior, dynamic collision envelopes, and controlled hold are
+dispatch. Physical behaviour, dynamic collision envelopes and controlled hold are
 not established by this fixture. Four native workers have bounded admission and
 share the stop confirmation deadline.
 
@@ -261,7 +261,7 @@ Motion configuration validation: `make check` passed 123 server/integration and
 including raw-HTTP wake/rest, chain stiffness, posture changes and configuration
 ownership release. Tests cover contradictory chain targets, coupled-motor
 deduplication, ownership surviving operation-history expiry, failed fencing,
-cancel-before-dispatch, native posture failure, SDK parity, and cleanup leaving
+cancel-before-dispatch, native posture failure, SDK parity and cleanup leaving
 physical settings unchanged. Known native completion waits for subsequent shared
 observations and reports whether they arrived. These are software/fixture results;
 no physical robot was contacted.
@@ -271,7 +271,7 @@ Finite replacement validation: `make check` passed 143 server/integration and
 container suite passed. Tests cover invalid targets before cancellation,
 same-session ownership, coupled-joint handoff without an unowned interval, unknown
 outcomes, completed predecessors, capacity at four active commands, pending
-replacement cancellation, cleanup/priority stop, connection loss, and a late stop
+replacement cancellation, cleanup/priority stop, connection loss and a late stop
 response after natural completion. Python sync/async clients expose the predecessor
 ID. The raw-HTTP and native SDK fixture verify replacement while sibling motion
 continues. Replacement is not an interactive setpoint/controlled-hold protocol.
@@ -291,7 +291,7 @@ Autonomy validation: `make check` passed 165 server/integration and 30 client te
 plus lint/types; the compatibility guard and production native container suite
 passed. Coverage includes legacy/modern discovery, strict and partial requests,
 observed results, ownership and unchanged cleanup settings, fencing between native
-setters, safeguard races, rollback after external changes, unknown writes, and stop
+setters, safeguard races, rollback after external changes, unknown writes and stop
 responses preserving per-setting outcomes. The native fixture exercises the public
 HTTP transition and shared observations with real SDK calls. Physical effects and
 actual setting availability on NAOqi 2.1/2.8 remain unverified.
@@ -321,15 +321,15 @@ checks used the local SDK fixture; no physical robot was contacted.
 Interactive-control HTTP lifecycle: `PUT /motion/joint_setpoints` creates one owned
 operation at sequence zero and returns the same operation for newer full-target
 updates. The API retains only the newest pending update, keeps ended IDs through
-the session lifetime, enforces separate four-control capacity, and integrates
+the session lifetime, enforces separate four-control capacity and integrates
 expiry, scoped cancellation, priority stop and fenced recovery. The fake backend
-models expiry/hold outcomes without claiming physical behavior. A fresh agent's
+models expiry/hold outcomes without claiming physical behaviour. A fresh agent's
 stop response cannot resolve an earlier generation's unknown operation.
 
 HTTP-control validation: `make check` passed 215 server/integration and 30 client
 tests, lint and types. Final normalization/precondition changes passed 28 focused
 control tests and type checking. The contract compatibility guard passed. Native
-container checks exercise ordered HTTP updates, integral JSON sequence normalization,
+container checks exercise ordered HTTP updates, integral JSON sequence normalisation,
 expiry/hold, ended-ID rejection and cancellation, alongside all existing fixture
 checks. The remaining delivery matrix stays in scope.
 
@@ -352,7 +352,7 @@ results remain the software evidence for that boundary. Physical hold is unverif
 The PR review follow-up keeps unrelated files and directories on mounted asset
 volumes out of recovery. Asset-shaped entries still require canonical names and
 regular files. Vocabulary callbacks decode UTF-8 before matching the configured
-phrases, including accented words. An unreadable recognizer state blocks the
+phrases, including accented words. An unreadable recogniser state blocks the
 configuration before its first write and permits a later retry. An unconfirmed
 write still requires recovery.
 
