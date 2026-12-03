@@ -475,3 +475,30 @@ async def test_container_metadata_and_logs_are_automatic_but_optional(tmp_path, 
     calls.clear()
     _, container = await hardware.collect_metadata("http://remote:3000", "nao-bridge")
     assert container is None and not any(c[0] == "docker" for c in calls)
+
+
+def test_body_report_preserves_conflicting_native_and_measured_postures():
+    groups = {
+        name: {"quality": "fresh", "value": value}
+        for name, value in {
+            "motion": {"posture": "Stand", "awake": True},
+            "joints": {
+                "measured": {
+                    "LKneePitch": 2.1,
+                    "RKneePitch": 2.1,
+                    "LHipPitch": -0.7,
+                    "RHipPitch": -0.7,
+                },
+                "stiffness": {"LKneePitch": 0.0},
+            },
+            "autonomy": {"settings": {"life_state": "disabled"}},
+        }.items()
+    }
+    body = hardware.body_evidence({"groups": groups})
+    assert (body["native_posture"], body["leg_shape"], body["max_stiffness"]) == (
+        "Stand",
+        "crouched",
+        0,
+    )
+    groups["joints"]["quality"] = "stale"
+    assert hardware.body_evidence({"groups": groups})["leg_shape"] is None

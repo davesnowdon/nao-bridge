@@ -74,3 +74,51 @@ def test_microphone_keeps_callback_registered_while_preferences_are_in_flight(mi
     done = True
     assert device.cleanup()
     assert unregistered == [7]
+
+
+def test_front_mic_cold_preferences_can_finish_after_two_seconds(microphone):
+    now = [0.0]
+    stages = {}
+    callback = []
+
+    def future(value=None, *, delay=0):
+        def wait(timeout=1000):
+            assert timeout >= delay, "Cold preferences were cut off"
+            now[0] += delay / 1000
+            return value
+
+        return SimpleNamespace(value=wait, isFinished=lambda: True, hasError=lambda: False)
+
+    def register(name, job):
+        callback.append(job)
+        return future(1)
+
+    def subscribe(name):
+        callback[0].processRemote(1, 1, [0, 1], b"\x01\x00")
+        return future()
+
+    service = SimpleNamespace(
+        setClientPreferences=lambda *args: future(delay=1969),
+        subscribe=subscribe,
+        unsubscribe=lambda *args, **kwargs: future(),
+    )
+    session = SimpleNamespace(
+        service=lambda *args, **kwargs: future(service),
+        registerService=register,
+        unregisterService=lambda *args, **kwargs: future(),
+    )
+    audio = microphone.AudioDevice(session, lambda: now[0])
+    captured = []
+    audio.feed(
+        captured.extend,
+        lambda: not captured,
+        lambda method, *args: method(*args),
+        lambda stage, seconds: stages.update({stage: seconds}),
+    )
+    assert audio.current is None and captured[0][1] == b"\x01\x00"
+    assert stages == {
+        "register": 0,
+        "preferences": 1.969,
+        "subscribe": 0,
+        "first_block_after_subscribe": 0,
+    }

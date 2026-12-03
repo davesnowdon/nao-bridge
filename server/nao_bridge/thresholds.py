@@ -1,3 +1,4 @@
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -45,6 +46,11 @@ class Threshold:
             value, quality = reading.get("value"), reading.get("quality")
             valid = quality in {"measured", "estimated"} and source is not None
             bounds = (0.2, 5)
+        elif sensor.endswith(".temperature"):
+            reading = sensors.get("readings", {}).get(sensor, {})
+            value, quality = reading.get("value"), "measured"
+            valid, source = reading.get("reason") is None, None
+            bounds = (-math.inf, math.inf)
         else:
             value, quality = sensors.get("battery", {}).get("charge"), "measured"
             valid, source = True, None
@@ -52,6 +58,7 @@ class Threshold:
         if (
             not valid
             or type(value) not in (int, float)
+            or not math.isfinite(value)
             or not bounds[0] <= value <= bounds[1]
             or sensor in SONAR_IDS
             and value == 5

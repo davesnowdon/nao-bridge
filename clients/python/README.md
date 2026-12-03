@@ -251,7 +251,9 @@ Check capabilities first. Physical velocity remains gated.
 Check `robot.capabilities().features["speech.listeners"]` and the `recognition`
 catalogue for supported languages. Listen returns an activity handle immediately;
 it does not wait for the recogniser to become ready. Omitted options use server
-defaults, including pausing recognition during bridge speech output.
+defaults, including pausing recognition during bridge output and observed native
+speech. Subscribe to `speech.activity` for start and end indications when the
+robot advertises that event. A system announcement can trigger it.
 
 ```python
 from nao_bridge_client import Nao, SpeechRecognizedData

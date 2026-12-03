@@ -206,6 +206,18 @@ def request(revision, vocabulary=None, paused=False):
 try:
     info = driver.connect()
     assert info['recognition']['available'], info
+    assert info['speech']['activity_events']
+    from observations import SpeechActivity
+    from probe_microphone import probe
+    for attempt in range(2):
+        counts = probe(driver.microphone)
+        assert counts['passed'] and counts['peak_pcm'] == 32767, counts
+        assert set(counts['stage_ms']) == {'register', 'preferences', 'subscribe',
+                                           'first_block_after_subscribe'}, counts
+    for edge in (0, 2):
+        driver.memory_impl.sources[SpeechActivity.events[edge]].signal(1)
+        wait(lambda: driver.speech_activity.snapshot()['active'] == (edge == 0))
+    assert driver.speech_activity.snapshot()['source'] == 'external_or_unknown'
     adapter = driver.recognition
     assert not adapter.links and not driver.recognition_impl.subscribers
     adapter.configure(request(1))

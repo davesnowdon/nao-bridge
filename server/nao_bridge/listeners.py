@@ -31,6 +31,8 @@ class Listeners:
         self.applied: dict[str, Any] | None = None
         self.native_status = "stopped"
         self.observed: dict[str, Any] | None = None
+        self.activity_revision = 0
+        self.native_activity: dict[str, Any] | None = None
         self.outputs: set[str] = set()
         self.unknown = False
         self.task: asyncio.Task | None = None
@@ -163,12 +165,30 @@ class Listeners:
     def changed(self, item: Listener) -> None:
         self.core.emit("speech.listener_changed", item.public, item.public["session_id"])
 
+    def speech_activity(self, data: dict[str, Any]) -> None:
+        revision = data.get("revision")
+        if type(revision) is not int or revision <= self.activity_revision:
+            return
+        if type(data.get("active")) is not bool or data.get("source") not in {
+            "bridge_possible",
+            "external_or_unknown",
+        }:
+            return
+        self.activity_revision = revision
+        self.native_activity = {"active": data["active"], "source": data["source"]}
+        self.core.emit("speech.activity", self.native_activity)
+        self.schedule()
+
     def output_active(self) -> bool:
-        return bool(self.outputs) or any(
-            op.public["kind"] == "speech.utterance"
-            and not op.released
-            and op.public["status"] != "accepted"
-            for op in self.core.operations.values()
+        return (
+            bool(self.native_activity and self.native_activity["active"])
+            or bool(self.outputs)
+            or any(
+                op.public["kind"] == "speech.utterance"
+                and not op.released
+                and op.public["status"] != "accepted"
+                for op in self.core.operations.values()
+            )
         )
 
     def desired(self) -> dict[str, Any] | None:
@@ -201,7 +221,15 @@ class Listeners:
                     self.output_active() and config["pause_during_output"]
                 )
                 status = "paused" if paused else self.native_status
-                reason = "user_paused" if config["paused"] else "bridge_output" if paused else None
+                reason = None
+                if config["paused"]:
+                    reason = "user_paused"
+                elif paused:
+                    external = self.native_activity == {
+                        "active": True,
+                        "source": "external_or_unknown",
+                    }
+                    reason = "native_speech" if external else "bridge_output"
             if (item.public["status"], item.public["reason"]) != (status, reason):
                 item.public.update(status=status, reason=reason)
                 self.changed(item)
@@ -342,6 +370,8 @@ class Listeners:
         self.native_status = "stopped"
         self.observed = None
         self.outputs.clear()
+        self.activity_revision = 0
+        self.native_activity = None
         self.unknown = False
         self.inflight = False
         self.task = None

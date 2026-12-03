@@ -11,7 +11,7 @@ import qi
 from motion import MotionObservation, PostureObservation, FixtureMotion, FixturePosture, valid_trajectory, valid_motion_action
 from wire import monotonic
 from autonomy import Autonomy, FixtureAutonomy
-from observations import BATTERY_KEY, MotionEvents, PassiveSensors, passive_definitions, battery_value
+from observations import BATTERY_KEY, SpeechActivity, MotionEvents, PassiveSensors, passive_definitions, battery_value
 from locomotion import Locomotion, Odometry, LocomotionError
 from recognition import Recognition, FixtureRecognition
 from sonar import Sonar, FixtureSonar, KEYS as SONAR_KEYS
@@ -78,6 +78,7 @@ class NativeDriver(object):
         self.safety_posture = None
         self.autonomy = None
         self.motion_events = None
+        self.speech_activity = None
         self.recognition = None
         self.sonar = None
         self.camera = None
@@ -156,6 +157,8 @@ class NativeDriver(object):
             self.safety_posture = None
         self.autonomy = Autonomy(self.session, self.call, monotonic)
         self.description["autonomy"] = self.autonomy.catalog
+        self.speech_activity = SpeechActivity(self.memory, self.call, self.observe)
+        self.description["speech"]["activity_events"] = self.speech_activity.enabled
         self.motion_events = MotionEvents(self.memory, self.call, self.observe)
         self.description["motion_events"] = self.motion_events.support
         self.recognition = Recognition(self.session, self.memory, self.call, self.observe, self.adapter_lock)
@@ -228,6 +231,8 @@ class NativeDriver(object):
             with sonar.lock:
                 value["readings"].update(sonar.readings(token, sonar_keys, values[len(passive_keys):]))
                 value["_sonar"] = sonar.snapshot()
+        if self.speech_activity:
+            value["_speech_activity"] = self.speech_activity.snapshot()
         return value
 
     def sample_motion_state(self, motion, posture, odometry):
@@ -331,8 +336,8 @@ class NativeDriver(object):
         text = "\\vol=%d\\\\rspd=%d\\%s" % (
             int(round(payload["volume"] * 100)), int(round(payload["rate"] * 100)), payload["text"])
         if payload.get("animated"):
-            return self.animated_speech.say(text, {"bodyLanguageMode": "contextual"}, _async=True)
-        return self.tts.say(text, language, _async=True)
+            return self.speech_activity.dispatch(self.animated_speech.say, text, {"bodyLanguageMode": "contextual"})
+        return self.speech_activity.dispatch(self.tts.say, text, language)
 
     def stop(self):
         self.safety.stopAll(_async=True).value(1000)
@@ -507,6 +512,9 @@ class NativeDriver(object):
         if self.recognition:
             self.recognition.close()
             self.recognition = None
+        if self.speech_activity:
+            self.speech_activity.close()
+            self.speech_activity = None
         if self.motion_events:
             self.motion_events.close()
             self.motion_events = None
@@ -527,14 +535,18 @@ class NativeDriver(object):
 
 
 class FixtureSpeech(object):
-    def __init__(self):
+    def __init__(self, memory):
+        self.memory = memory
         self.stop_event = threading.Event()
         self.calls = 0
 
     def say(self, text, language):
         self.calls += 1
         self.stop_event.clear()
+        self.memory.sources[SpeechActivity.events[0]].signal(1)
         self.stop_event.wait(30 if "[fixture:block]" in text else 0.15)
+
+        self.memory.sources[SpeechActivity.events[2 if self.stop_event.is_set() else 1]].signal(1)
 
     def getAvailableLanguages(self):
         return ["English"]
@@ -583,6 +595,7 @@ class FixtureMemory(object):
         self.sources = dict((event, FixtureTouch()) for event in TOUCH)
         self.sources.update((event, FixtureTouch()) for event in ["PostureChanged", "PostureFamilyChanged", "ALMotion/RobotIsFalling", "robotHasFallen"])
         self.sources.update((event, FixtureTouch()) for event in ["WordRecognized", "ALSpeechRecognition/ActiveListening", FACE_EVENT, LANDMARK_EVENT, PEOPLE_EVENT, BEHAVIOR_EVENT])
+        self.sources.update((event, FixtureTouch()) for event in SpeechActivity.events)
         self.values = dict((key, 0) for key in MEMORY_KEYS)
         self.values[BATTERY_KEY] = 76
         self.values.update(zip(SONAR_KEYS, [0.4, 1.2]))
@@ -626,9 +639,9 @@ class FixtureDriver(NativeDriver):
     def __init__(self, observe, lock=None):
         self.server = qi.Session()
         self.server.listenStandalone("tcp://127.0.0.1:0")
-        self.work_impl = FixtureSpeech()
-        self.safety_impl = FixtureSafety(self.work_impl)
         self.memory_impl = FixtureMemory()
+        self.work_impl = FixtureSpeech(self.memory_impl)
+        self.safety_impl = FixtureSafety(self.work_impl)
         self.motion_impl = qi.multiThreaded()(FixtureMotion)()
         self.posture_impl = qi.multiThreaded()(FixturePosture)(self.motion_impl)
         self.animated_impl = qi.multiThreaded()(FixtureAnimatedSpeech)(self.work_impl, self.motion_impl)

@@ -130,6 +130,9 @@ async def test_video_frame_gap_publishes_partial_decodable_asset(socket_rig, tmp
         assert asset.status == "partial"
         assert asset.metadata["gap"]["reasons"] == ["camera_frame_gap"]
         assert asset.metadata["dropped_frames"] >= 1
+        assert asset.metadata["skipped_feed_sequences"] >= 1
+        assert asset.metadata["received_frames"] == asset.metadata["frame_count"]
+        assert asset.metadata["writer_overflow_frames"] == 0
         path = tmp_path / "partial.avi"
         await nao.assets.download(asset_id, path)
         assert int((await probe(path))["nb_read_frames"]) == asset.metadata["frame_count"]

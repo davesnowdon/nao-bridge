@@ -252,3 +252,15 @@ def test_guard_only_allows_safe_optional_fields_in_schema_for_direct_request_bod
     else:
         with pytest.raises(ValueError, match="major bump"):
             compare(api, new_api, schemas, new_schemas)
+
+
+def test_guard_only_accepts_disjoint_temperature_threshold_variants():
+    api, new_api, old, new = bundles()
+    name = "ThresholdRule"
+    thermal = copy.deepcopy(SCHEMAS["$defs"][name])
+    old["$defs"][name] = copy.deepcopy(thermal["anyOf"][0])
+    new["$defs"][name] = thermal
+    compare(api, new_api, old, new)
+    thermal["anyOf"][1]["properties"]["sensor"] = {"type": "string"}
+    with pytest.raises(ValueError, match="major bump"):
+        compare(api, new_api, old, new)

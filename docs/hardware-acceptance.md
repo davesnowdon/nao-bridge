@@ -20,6 +20,42 @@ machine-readable results are saved alongside it. If the matching local Docker
 container is accessible, its image details and logs are collected automatically;
 unavailable metadata is noted without blocking the tests.
 
+### Checking posture during boot
+
+Use `--inspect` for a read-only report. Compare the native posture name with
+the shape inferred from both measured legs, awake state and maximum measured
+stiffness. Missing or stale groups cannot establish a pose. The JSON summary
+includes knee and hip angles, group quality and the hottest measured joint.
+Repeat the inspection after boot to see Life transitions since the bridge
+connected. These readings describe the robot at sample time.
+
+### Probing a gated microphone
+
+With a freshly booted robot, run the following inside the normal bridge image
+using the same network route as the bridge. Replace the container name and SDK
+endpoint with those for your robot. Make an audible sound during both captures.
+
+```sh
+docker exec -e PYTHONPATH=/opt/legacy/qi167 \
+  -e LD_LIBRARY_PATH=/opt/legacy/qi167/qi/linux:/usr/lib/x86_64-linux-gnu:/opt/legacy/lib \
+  nao-bridge /opt/legacy/bin/python2.7 /opt/nao-bridge/agent/probe_microphone.py \
+  tcp://robot.local:9559
+```
+
+The JSON report times service registration, preferences, subscription and
+first audio. Each run requires ten valid front-channel PCM blocks, a nonzero
+peak and confirmed cleanup. It retains counts and peak amplitude only. A
+second subscription tests warm setup on the same connection. An unconfirmed
+cleanup ends the probe. For a routing comparison, pass `--listen` with an
+SDK listener URI reachable from the robot. Record the firmware, network
+configuration and both results. On NAOqi 2.8 an on-robot reference capture
+took 1.97 seconds for its first preferences call. Compare the cold and warm
+times and check for callback service lookup errors separately. On NAOqi 2.1
+the working on-robot reference uses a broker-registered sound extractor.
+Run the remote probe separately on that firmware to establish whether the
+container can receive callbacks through its qi service. The public microphone
+capability stays gated pending hardware evidence.
+
 ## If the bridge is not running yet
 
 Build and start it once, using your robot's IP address:

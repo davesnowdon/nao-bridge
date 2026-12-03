@@ -46,6 +46,46 @@ def contact_check(sensor_id):
     return "state and two SSE subscribers: " + sensor_id
 
 
+def body_evidence(state):
+    groups = state["groups"]
+
+    def fresh(name):
+        group = groups[name]
+        return (group.get("value") or {}) if group["quality"] == "fresh" else {}
+
+    joints = fresh("joints")
+    angles = joints.get("measured", {})
+    legs = {}
+    for side in ("L", "R"):
+        knee = angles.get(side + "KneePitch")
+        hip = angles.get(side + "HipPitch")
+        if knee is None or hip is None:
+            continue
+        knee, hip = math.degrees(knee), math.degrees(hip)
+        if knee < 25 and hip > -20:
+            label = "standing"
+        elif knee > 100 and -55 <= hip <= -30:
+            label = "crouched"
+        elif 65 <= knee <= 95 and hip < -75:
+            label = "sitting"
+        else:
+            label = "between postures"
+        legs[side] = {"knee_deg": round(knee, 1), "hip_deg": round(hip, 1), "shape": label}
+    posture = None
+    if len(legs) == 2:
+        posture = legs["L"]["shape"] if legs["L"]["shape"] == legs["R"]["shape"] else "asymmetric"
+    stiffness = joints.get("stiffness", {})
+    return {
+        "native_posture": fresh("motion").get("posture"),
+        "awake": fresh("motion").get("awake"),
+        "leg_shape": posture,
+        "legs": legs,
+        "max_stiffness": max(stiffness.values(), default=None),
+        "life_state": fresh("autonomy").get("settings", {}).get("life_state"),
+        "group_quality": {name: group["quality"] for name, group in groups.items()},
+    }
+
+
 def p95_ms(values):
     return round(sorted(values)[math.ceil(0.95 * len(values)) - 1], 2) if values else None
 
@@ -204,6 +244,20 @@ class Evidence:
                 lines.append(f"- {outcome}: {item['question']}")
             if len(summary["observations"]) < 4:
                 lines.append("- Remaining listening checks: NOT TESTED.")
+        if body := summary.get("body"):
+            lines += [
+                "",
+                "## Observed body",
+                "",
+                f"Native posture: {body['native_posture']}. Leg shape: {body['leg_shape']}. "
+                f"Awake: {body['awake']}. Maximum joint stiffness: {body['max_stiffness']}.",
+                f"Observed Life state: {body['life_state']}.",
+                "Life observations on this connection (bridge milliseconds): "
+                + ", ".join(
+                    f"{row['sampled_bridge_time_ms']:.0f} {row['state'] or 'unavailable'}"
+                    for row in body["life_observations"]
+                ),
+            ]
         if timing := summary.get("sample_timing"):
             lines += [
                 "",
@@ -425,7 +479,17 @@ class Runner:
             "GET", "/api/state?include=sensors&wait_for_fresh_ms=1000", schema="State"
         )
         require(state["groups"]["sensors"]["quality"] == "fresh", "Touch state is not fresh")
-        await self.request("GET", "/api/robot/diagnostics")
+        body = await self.request(
+            "GET",
+            "/api/state?include=joints,motion,autonomy&wait_for_fresh_ms=1000",
+            schema="State",
+        )
+        diagnostics = await self.request("GET", "/api/robot/diagnostics")
+        self.evidence.summary["body"] = {
+            **body_evidence(body),
+            "life_observations": diagnostics.get("life_observations", []),
+            "hottest_joint": diagnostics.get("hottest_joint"),
+        }
         self.evidence.passed("discovery, readiness and fresh state")
         print(
             "Robot: {name}; model: {model}; NAOqi: {naoqi_version}".format(**self.robot), flush=True

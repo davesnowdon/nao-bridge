@@ -23,6 +23,8 @@ FRONT_CHANNEL = 3
 MAX_BLOCK_FRAMES = 4096
 WINDOW = 8
 SILENCE_TIMEOUT = 1.5
+# The first front-microphone configuration on NAOqi 2.8 took 1969 ms on hardware.
+PREFERENCES_TIMEOUT_MS = 3500
 LOG = logging.getLogger(__name__)
 
 
@@ -127,7 +129,7 @@ class AudioDevice(object):
     def invalidate(self):
         self.invalid.set()
 
-    def feed(self, publish, authority, dispatch):
+    def feed(self, publish, authority, dispatch, timing=None):
         if self.service is None:
             raise MicrophoneError("unsupported", "Microphone acquisition is unavailable")
         if not self.lock.acquire(False):
@@ -140,23 +142,42 @@ class AudioDevice(object):
             job = self.current = _Capture(self.clock)
             try:
                 try:
+                    stage = "register"
+                    started = self.clock()
                     job._register = dispatch(self.session.registerService, job._name, job)
                     job._register.value(750)
+                    if self.invalid.is_set() or not authority():
+                        return
+                    if timing:
+                        timing(stage, self.clock() - started)
+                    stage, started = "preferences", self.clock()
                     job._preferences = dispatch(
                         self.service.setClientPreferences, job._name, SAMPLE_RATE, FRONT_CHANNEL, 0)
-                    job._preferences.value(750)
+                    job._preferences.value(PREFERENCES_TIMEOUT_MS)
+                    if timing:
+                        timing(stage, self.clock() - started)
+                    if self.invalid.is_set() or not authority():
+                        return
+                    stage, started = "subscribe", self.clock()
                     job._subscribe = dispatch(self.service.subscribe, job._name)
                     job._subscribe.value(750)
+                    if timing:
+                        timing(stage, self.clock() - started)
                 except Exception:
                     if self.invalid.is_set() or not authority():
                         return
-                    LOG.warning("Native microphone subscription failed", exc_info=True)
+                    if timing:
+                        timing(stage + "_failed", self.clock() - started)
+                    LOG.warning("Native microphone %s failed", stage, exc_info=True)
                     raise MicrophoneError("microphone_subscribe_failed", "Native microphone subscription failed")
 
-                previous, deadline = 0, self.clock() + SILENCE_TIMEOUT
+                subscribed = self.clock()
+                previous, deadline = 0, subscribed + SILENCE_TIMEOUT
                 while not self.invalid.is_set() and authority():
                     blocks = job._window(previous)
                     if blocks:
+                        if previous == 0 and timing:
+                            timing("first_block_after_subscribe", max(0.0, blocks[0][0]["received"] - subscribed))
                         publish(blocks)
                         previous = blocks[-1][0]["sequence"]
                         deadline = self.clock() + SILENCE_TIMEOUT

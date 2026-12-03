@@ -80,6 +80,10 @@ class Capture:
     first_frame_ms: float | None = None
     last_frame_ms: float | None = None
     last_sequence: int | None = None
+    received_camera_frames: int = 0
+    timestamped_camera_frames: int = 0
+    skipped_camera_sequences: int = 0
+    writer_overflows: int = 0
 
 
 class Recordings:
@@ -282,7 +286,11 @@ class Recordings:
             with item.lock:
                 if item.stopped:
                     continue
+                item.received_camera_frames += 1
+                if frame.get("source_time") is not None:
+                    item.timestamped_camera_frames += 1
                 if item.last_frame_ms is not None and item.last_sequence is not None:
+                    item.skipped_camera_sequences += max(0, sequence - item.last_sequence - 1)
                     missing = max(
                         0,
                         sequence - item.last_sequence - 1,
@@ -299,6 +307,7 @@ class Recordings:
                     len(item.queue) >= settings.recording_queue_count
                     or item.queued_bytes + len(jpeg) > settings.recording_queue_bytes
                 ):
+                    item.writer_overflows += 1
                     self.add_gap(item, "writer_overflow", moment, moment, 1)
                     continue
                 item.queue.append(jpeg)
@@ -752,6 +761,10 @@ class Recordings:
                     "dropped_frames": item.dropped
                     + len(item.queue)
                     + int(error is not None and error.code == "recording_size_limit"),
+                    "received_frames": item.received_camera_frames,
+                    "timestamped_frames": item.timestamped_camera_frames,
+                    "skipped_feed_sequences": item.skipped_camera_sequences,
+                    "writer_overflow_frames": item.writer_overflows,
                     "first_acquired_frame_bridge_time_ms": item.first_frame_ms,
                     "last_acquired_frame_bridge_time_ms": item.last_frame_ms,
                     "gap": gap,
