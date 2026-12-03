@@ -8,7 +8,8 @@ documents are written today. Vale checks most of it; see
 
 Write clear, direct British English for a technically literate audience.
 
-- Do not use contractions. Write *do not* and *cannot* in full.
+- Contractions such as *don't* are acceptable where they read naturally. Do not
+  force them.
 - Avoid the first person. Say what the bridge, a client or the reader does.
 - Prefer the active voice. Use the passive where it communicates better, such
   as when the actor is unknown or unimportant.
@@ -54,6 +55,8 @@ the file.
   acceptable in filenames, metadata and other technical contexts.
 - Format literal values, commands, paths and identifiers as inline code, not
   in quotation marks.
+- Put a full stop or comma outside a closing quotation mark unless it belongs
+  to the quoted text: a sentence ends *".* and not *."*
 
 ## Names and terms
 
