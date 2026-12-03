@@ -49,6 +49,10 @@
   The runtime stage compares the base image's package inventory and
   `ubuntu.sources` with the files in the checkout, without the network, so a
   base that lags behind the lock fails the build.
+  The first base, `20261106T180000Z`, is the layer a developer machine built
+  from the snapshot on 2 December 2026. It was pushed by hand during the outage
+  because the publish workflow could not complete; later bases come from the
+  workflow.
 
 Python dependencies are locked separately in `server/uv.lock` and
 `server/requirements.lock`. No experiment checkout is needed to build or test.

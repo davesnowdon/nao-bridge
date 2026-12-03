@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
 ARG LEGACY_IMAGE=davesnowdon/nao-bridge@sha256:792fc4c8b46b0645898494555d39460d654058a44a24b94592bfb4066283ee86
 ARG MODERN_BASE=ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
-# The image the runtime starts from. "os-base" builds the stage of that name
-# from the snapshot service.
-ARG OS_BASE=os-base
+# The published os-base stage, davesnowdon/nao-bridge-os-base:20261106T180000Z.
+# Set OS_BASE=os-base to build that stage from the snapshot service instead.
+ARG OS_BASE=davesnowdon/nao-bridge-os-base@sha256:eed23d49e41e555ec0b7e0e038f861e9c42aecf3fc447a2cb4c12f40e2068311
 FROM ${LEGACY_IMAGE} AS legacy
 COPY server/packaging/collect_legacy.py /tmp/collect_legacy.py
 RUN /usr/bin/python2.7 /tmp/collect_legacy.py
