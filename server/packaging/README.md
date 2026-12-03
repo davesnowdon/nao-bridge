@@ -74,6 +74,8 @@ The snapshot service is needed only here.
    `davesnowdon/nao-bridge-os-base:20261106T180000Z` and prints the new
    `ARG OS_BASE` line. A published tag is never rebuilt: add a suffix such as
    `-2` to publish the same snapshot again.
+   Once the workflow is on the default branch, it can also be run by hand from
+   the Actions tab: choose the branch or tag to build and enter the image tag.
 4. Set that line in `server/Dockerfile` and run `make test-container`.
 
 The [packaging report](../../docs/inverted-packaging-experiment.md) records the
