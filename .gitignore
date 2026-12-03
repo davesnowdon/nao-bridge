@@ -201,3 +201,11 @@ marimo/_lsp/
 __marimo__/
 # Persistent replacement-API dispatch evidence
 .nao-bridge-data/
+
+# Vale: synced style packages are build output; the vocabulary, dictionaries
+# and this project's own rules are source.
+styles/*
+!styles/config/
+styles/config/grammars/
+styles/config/models/
+!styles/NaoBridge/
