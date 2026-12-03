@@ -30,10 +30,13 @@ RUN dpkg-deb --extract /tmp/ca-certificates.deb /tmp/ca-bootstrap \
 FROM ${OS_BASE} AS runtime
 # A published base can lag behind the repository. Fail if its packages or its
 # snapshot differ from the files in this checkout. Neither check uses the network.
-RUN --mount=type=bind,source=server/packaging,target=/tmp/packaging \
+# Only the two files are mounted, so that editing anything else in
+# server/packaging does not invalidate this layer and those after it.
+RUN --mount=type=bind,source=server/packaging/os-packages.lock,target=/tmp/os-packages.lock \
+    --mount=type=bind,source=server/packaging/ubuntu.sources,target=/tmp/ubuntu.sources \
     dpkg-query -W '-f=${binary:Package}=${Version}\n' | LC_ALL=C sort \
-       | diff -u /tmp/packaging/os-packages.lock - \
-    && cmp /tmp/packaging/ubuntu.sources /etc/apt/sources.list.d/ubuntu.sources
+       | diff -u /tmp/os-packages.lock - \
+    && cmp /tmp/ubuntu.sources /etc/apt/sources.list.d/ubuntu.sources
 COPY --from=legacy /bundle/ /
 ADD --checksum=sha256:c298e20f34658bfc98eb9b84191d552e349b7a1e5cd7d6d9dfd46befafb1dae6 \
     https://files.pythonhosted.org/packages/06/b3/75fe60c81b9992eda0f4dd6245c308f47cd4634b62490e50b42ebeb60bbb/qi-1.6.7-cp27-none-manylinux1_x86_64.whl /tmp/qi.whl

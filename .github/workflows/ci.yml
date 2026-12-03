@@ -1,10 +1,6 @@
 name: CI
 on:
   push:
-    # A pull request can restore the image layer cache only from its own ref,
-    # its base branch or the default branch. Building on the branches that pull
-    # requests target keeps a shared cache there, so a new pull request does not
-    # rebuild every layer.
     branches: [main, rewrite]
   pull_request:
 
@@ -58,6 +54,6 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: nao-bridge-core
-          cache-from: type=gha,scope=nao-bridge-native,timeout=2m
-          cache-to: type=gha,scope=nao-bridge-native,mode=max,timeout=2m,ignore-error=true
+          # No layer cache: the build takes about 40 seconds from the published
+          # base image, and exporting a cache took 21 to 88 seconds per run.
       - run: make test-container-run

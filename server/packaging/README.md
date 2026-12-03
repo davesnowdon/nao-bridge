@@ -35,7 +35,7 @@
   index-fetch error fails the build. APT bounds HTTPS requests and retries.
   Native CI allows 40 minutes for a cold build and the fixture suite. A cold
   CI build previously spent nearly 25 minutes downloading snapshot packages.
-  CI caches BuildKit layers and runs the fixtures with networking disabled.
+  CI runs the fixtures with networking disabled.
   Refresh the snapshot, CA bootstrap pin and package lock together. See
   [Ubuntu's snapshot documentation](https://snapshot.ubuntu.com/).
 - The `os-base` stage of `server/Dockerfile` holds everything that needs the
