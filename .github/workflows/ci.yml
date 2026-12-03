@@ -1,7 +1,11 @@
 name: CI
 on:
   push:
-    branches: [main]
+    # A pull request can restore the image layer cache only from its own ref,
+    # its base branch or the default branch. Building on the branches that pull
+    # requests target keeps a shared cache there, so a new pull request does not
+    # download every OS package from the snapshot service again.
+    branches: [main, rewrite]
   pull_request:
 
 jobs:
