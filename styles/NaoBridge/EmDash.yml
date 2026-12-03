@@ -1,0 +1,21 @@
+# These docs do not use em dashes, spaced or unspaced. En dashes in ranges
+# are left alone.
+extends: existence
+message: "Don't use an em dash: use a comma, a colon, parentheses or a new sentence."
+level: error
+nonword: true
+tokens:
+  - '—'
+tests:
+  - name: a spaced em dash is flagged
+    input: Increment 2 — Recorder foundation
+    contains: em dash
+  - name: an unspaced em dash is flagged
+    input: The agent restarts—eventually—and reports a gap.
+    contains: em dash
+  - name: an en dash in a range passes
+    input: Allow 6–8 seconds for the transition.
+    want: ''
+  - name: a hyphen passes
+    input: The session is process-local.
+    want: ''

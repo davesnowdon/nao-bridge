@@ -1,0 +1,26 @@
+# These docs write lists without the serial comma: "red, green and blue".
+#
+# Only a run of short items is matched: each item is at most four words and
+# there must be an earlier comma in the same run, so the comma before "and"
+# that joins two clauses ("The agent restarts, and the API reports a gap.")
+# is left alone. A list of long items can still slip through.
+extends: existence
+message: "Drop the comma before '%s': lists here are written without the serial comma."
+scope: sentence
+level: warning
+nonword: true
+tokens:
+  - '(?:\w[\w-]*\s){0,3}\w[\w-]*,\s(?:\w[\w-]*\s){0,3}\w[\w-]*,\s(?:and|or)\b'
+tests:
+  - name: a serial comma before and is flagged
+    input: The sample covers sensors, joints, and motion.
+    contains: Drop the comma
+  - name: a serial comma before or is flagged
+    input: An operation ends succeeded, failed, cancelled, or unknown.
+    contains: Drop the comma
+  - name: a list without it passes
+    input: The sample covers sensors, joints and motion.
+    want: ''
+  - name: a comma joining two clauses passes
+    input: The agent restarts, and the API reports a gap.
+    want: ''
