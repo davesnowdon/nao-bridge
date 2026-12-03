@@ -1,11 +1,16 @@
 # syntax=docker/dockerfile:1@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
 ARG LEGACY_IMAGE=davesnowdon/nao-bridge@sha256:792fc4c8b46b0645898494555d39460d654058a44a24b94592bfb4066283ee86
 ARG MODERN_BASE=ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
+# The published os-base stage, davesnowdon/nao-bridge-os-base:20261106T180000Z.
+# Set OS_BASE=os-base to build that stage from the snapshot service instead.
+ARG OS_BASE=davesnowdon/nao-bridge-os-base@sha256:eed23d49e41e555ec0b7e0e038f861e9c42aecf3fc447a2cb4c12f40e2068311
 FROM ${LEGACY_IMAGE} AS legacy
 COPY server/packaging/collect_legacy.py /tmp/collect_legacy.py
 RUN /usr/bin/python2.7 /tmp/collect_legacy.py
 
-FROM ${MODERN_BASE} AS runtime
+# The locked OS packages. This stage is also published as an image so that an
+# ordinary build does not need the snapshot service; see server/packaging/README.md.
+FROM ${MODERN_BASE} AS os-base
 COPY server/packaging/os-packages.lock /opt/nao-bridge/os-packages.lock
 COPY server/packaging/ubuntu.sources /etc/apt/sources.list.d/ubuntu.sources
 # Bootstrap HTTPS trust from the same locked package before apt is available over TLS.
@@ -21,6 +26,14 @@ RUN dpkg-deb --extract /tmp/ca-certificates.deb /tmp/ca-bootstrap \
     && dpkg-query -W '-f=${binary:Package}=${Version}\n' | LC_ALL=C sort > /tmp/resolved-packages \
     && diff -u /opt/nao-bridge/os-packages.lock /tmp/resolved-packages \
     && rm -rf /var/lib/apt/lists/*
+
+FROM ${OS_BASE} AS runtime
+# A published base can lag behind the repository. Fail if its packages or its
+# snapshot differ from the files in this checkout. Neither check uses the network.
+RUN --mount=type=bind,source=server/packaging,target=/tmp/packaging \
+    dpkg-query -W '-f=${binary:Package}=${Version}\n' | LC_ALL=C sort \
+       | diff -u /tmp/packaging/os-packages.lock - \
+    && cmp /tmp/packaging/ubuntu.sources /etc/apt/sources.list.d/ubuntu.sources
 COPY --from=legacy /bundle/ /
 ADD --checksum=sha256:c298e20f34658bfc98eb9b84191d552e349b7a1e5cd7d6d9dfd46befafb1dae6 \
     https://files.pythonhosted.org/packages/06/b3/75fe60c81b9992eda0f4dd6245c308f47cd4634b62490e50b42ebeb60bbb/qi-1.6.7-cp27-none-manylinux1_x86_64.whl /tmp/qi.whl

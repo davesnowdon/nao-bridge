@@ -20,8 +20,11 @@ test:
 
 check: lint typecheck test
 
+# Set OS_BASE=os-base to install the OS packages from the snapshot service
+# instead of starting from the published base image.
 image:
-	docker build --platform linux/amd64 -f server/Dockerfile -t nao-bridge-core .
+	docker build --platform linux/amd64 -f server/Dockerfile \
+		$(if $(OS_BASE),--build-arg OS_BASE=$(OS_BASE)) -t nao-bridge-core .
 
 test-container: image
 	$(MAKE) test-container-run
