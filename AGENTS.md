@@ -11,6 +11,7 @@
 - Use modern Recorder and Wanderer applications, plus a scripted presentation, as acceptance cases. Keep their UI, editing, mapping, and planning logic outside the bridge.
 - Research evidence and unresolved hardware questions are in [docs/research-notes.md](docs/research-notes.md). Distinguish reproduced software defects from unverified hardware behavior.
 
+- Prose in `docs/` and the READMEs follows [docs/style-guide.md](docs/style-guide.md): British spelling in prose, American in identifiers, no em dashes, no serial comma. Vale checks it; `.vale.ini` has the command.
 - Use uv for project runtimes/dependencies; do not depend on a developer’s pyenv setup. The API process must never inherit the agent’s legacy library paths.
 - Software work through increment 2 and further work possible without a robot is authorized. Track progress in [docs/increment-2-status.md](docs/increment-2-status.md). Keep `hardware_verified: false`; do not advertise motion/hold safety on the strength of fake or loopback tests.
 - Hardware compatibility targets include NAO6/NAOqi 2.8 and NAOv5/NAOqi 2.1. Verify SDK changes against both; success on one firmware generation does not establish the other.

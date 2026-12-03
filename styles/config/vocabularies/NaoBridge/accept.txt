@@ -137,4 +137,5 @@ Dockerfile
 (?i)iterable
 (?i)hardcoded
 (?i)durations
+(?i)docstrings?
 (?i)computable
