@@ -230,6 +230,40 @@ def test_lost_authority_during_acquisition_discards_frame_and_releases_only_own_
         adapter.capture({"camera": "top", "resolution": "320x240"})
 
 
+def test_feed_keeps_its_cadence_after_one_late_poll(monkeypatch):
+    now = 0.0
+    stalled = False
+    polls = []
+
+    def sleep(duration):
+        nonlocal now, stalled
+        now += duration
+        if now >= 0.18 and not stalled:
+            stalled = True
+            now += 0.07
+
+    @contextmanager
+    def source(*args):
+        yield None, None
+
+    def frame(*args):
+        polls.append(now)
+        return {"source_time": int((now + 0.001) * 5), "acquisition_started": now}, b"frame"
+
+    adapter = camera.VideoDevice(Services(), lambda: now)
+    monkeypatch.setattr(camera.time, "sleep", sleep)
+    adapter.source = source
+    adapter.frame = frame
+    adapter.feed(
+        {"camera": "top", "resolution": "320x240", "frame_rate": 5},
+        lambda *args: None,
+        lambda: len(polls) < 4 and now < 2,
+        None,
+    )
+    assert polls[1] > 0.24
+    assert polls[2:] == pytest.approx([0.4, 0.6])
+
+
 def test_optional_unusable_timestamp_and_angular_metadata_are_reported_as_null():
     native = Services()
 

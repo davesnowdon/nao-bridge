@@ -1155,8 +1155,9 @@ loss information when playback duration is shorter than acquisition time.
 
 The duration limit starts at recording admission. A byte-limit or frame-gap
 failure keeps the frames already captured as a partial asset when the muxer
-can finalise them. A process crash can also leave a partial asset whose AVI
-index or trailer is incomplete. A cancelled recording follows the existing
+can finalise them. If the muxer receives no frames, the recording reports a
+failure with `asset_id: null`. A process crash can also leave a partial asset
+with an incomplete AVI index or trailer. A cancelled recording follows the existing
 recording ownership and close rules. Both Python clients expose
 `nao.recordings.camera(duration=..., frame_rate=...)`.
 

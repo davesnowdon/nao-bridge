@@ -145,6 +145,22 @@ def test_interrupted_file_metadata_windows_reconcile_without_resuming_writer(tmp
         recovered.close()
 
 
+def test_restart_discards_an_interrupted_video_without_content(tmp_path):
+    storage = store(tmp_path)
+    writer = storage.begin(
+        kind="camera.video", content_type="video/x-msvideo", max_bytes=100, metadata={}
+    )
+    storage.close()
+
+    reopened = store(tmp_path)
+    try:
+        assert reopened.list() == []
+        assert reopened.stats()["reserved_bytes"] == 0
+        assert not list(tmp_path.glob(writer.id + ".*"))
+    finally:
+        reopened.close()
+
+
 def test_failed_write_finalization_trims_incomplete_ndjson_and_marks_partial(tmp_path):
     storage = store(tmp_path)
     try:

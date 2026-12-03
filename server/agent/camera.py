@@ -171,9 +171,11 @@ class VideoDevice(object):
         if not valid_feed(payload):
             raise CameraError("invalid_request", "Invalid camera feed")
         rate = payload["frame_rate"]
+        period = 1.0 / rate
         sequence, previous_stamp = 0, None
         with self.source(payload, rate, authority, dispatch) as (job, start):
-            fresh_deadline = self.clock() + 1.5
+            next_sample = self.clock()
+            fresh_deadline = next_sample + 1.5
             while authority():
                 frame, pixels = self.frame(payload, job, start, authority)
                 stamp = frame["source_time"]
@@ -183,12 +185,17 @@ class VideoDevice(object):
                     publish(frame, pixels)
                     previous_stamp = stamp
                     fresh_deadline = self.clock() + 1.5
-                    next_frame = frame["acquisition_started"] + 1.0 / rate
+                    next_sample += period
+                    started = frame["acquisition_started"]
+                    # Skip missed slots while keeping the cadence anchored to the feed.
+                    if next_sample <= started:
+                        next_sample += (int((started - next_sample) / period) + 1) * period
+                    next_frame = next_sample
                 elif self.clock() >= fresh_deadline:
                     raise CameraError("camera_frame_unavailable", "Native camera stopped updating")
                 else:
                     # The robot may still be producing the frame due at this sample time.
-                    next_frame = self.clock() + min(0.05, 0.25 / rate)
+                    next_frame = self.clock() + min(0.05, period / 4)
                 while authority() and self.clock() < next_frame:
                     time.sleep(min(0.02, max(0, next_frame - self.clock())))
 

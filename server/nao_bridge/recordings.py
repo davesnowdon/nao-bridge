@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from .asset_http import AssetHTTP
-from .assets import AssetStore, AssetWriter
+from .assets import VIDEO_ASSET, AssetStore, AssetWriter
 from .avi import AviMuxer
 from .camera_previews import camera_config
 from .errors import BackendUnknown, BridgeError
@@ -698,7 +698,7 @@ class Recordings:
         try:
             assert self.store is not None
             writer = self.store.begin(
-                kind="camera.video",
+                kind=VIDEO_ASSET,
                 content_type="video/x-msvideo",
                 max_bytes=item.public["max_bytes"],
                 metadata=item.header,
@@ -734,16 +734,17 @@ class Recordings:
             )
             LOG.warning("Video recording failed: %s", exc)
         try:
-            if muxer is not None and not muxer.close() and error is None:
-                error = BridgeError("video_mux_failed", "AVI could not be finalized", 503)
+            muxed = muxer is not None and muxer.close()
             frame_count = muxer.frames if muxer else 0
             with item.lock:
                 if error is None:
                     error = item.error
-                if error is None and item.had_gap:
-                    error = BridgeError("recording_gaps", "Video contains missing frames", 503)
                 if error is None and not frame_count:
                     error = BridgeError("camera_frame_unavailable", "Video captured no frames", 503)
+                if error is None and not muxed:
+                    error = BridgeError("video_mux_failed", "AVI could not be finalized", 503)
+                if error is None and item.had_gap:
+                    error = BridgeError("recording_gaps", "Video contains missing frames", 503)
                 gap = copy.deepcopy(item.gap)
                 if gap:
                     gap["dropped_frames"] = gap.pop("dropped_samples")
@@ -759,7 +760,9 @@ class Recordings:
                 item.queue.clear()
                 item.queued_bytes = 0
                 item.stopped = True
-            if writer is not None:
+            if writer is not None and not frame_count:
+                writer.discard()
+            elif writer is not None:
                 asset = writer.finalize(
                     error=error.payload() if error else None,
                     finalized_metadata=metadata,
