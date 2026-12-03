@@ -32,8 +32,9 @@
   versions. A hash-pinned copy of the locked CA-certificate package bootstraps HTTPS
   trust before apt runs; archive signature verification remains enabled, and any
   index-fetch error fails the build. APT bounds HTTPS requests and retries.
-  Native CI has a 25-minute job limit, caches BuildKit layers, and runs the
-  fixture suite against the loaded image with networking disabled.
+  Native CI allows 40 minutes for a cold build and the fixture suite. A cold
+  CI build previously spent nearly 25 minutes downloading snapshot packages.
+  CI caches BuildKit layers and runs the fixtures with networking disabled.
   Refresh the snapshot, CA bootstrap pin and
   package lock together. See [Ubuntu's snapshot documentation](https://snapshot.ubuntu.com/).
 
