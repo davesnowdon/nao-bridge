@@ -1,6 +1,9 @@
 # NAO Bridge delivery plan
 
-Status: delivery plan with increment 1 software implemented, 6 November 2026. This delivers the [replacement API](api-plan.md) using the [two-process runtime design](runtime-design.md); it does not preserve the old HTTP routes, Python client, or FluentNao script format. The [research notes](research-notes.md) distinguish evidence from assumptions.
+This delivery plan records the four increments proposed on 6 November 2026 for
+the [replacement API](api-plan.md) and its [two-process runtime](runtime-design.md).
+Check the [coverage map](api-coverage.md) and [release evidence](release-readiness.md)
+for the current API and the remaining hardware checks.
 
 ## Delivery approach
 

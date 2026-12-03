@@ -88,6 +88,21 @@ storage browser, media editor, or legacy application compatibility layer. Applic
 editing, input policy, browser heartbeat and recording resampling live here, outside
 the bridge and SDK.
 
+## How Recorder uses the API
+
+| Bridge feature | Why Recorder uses it |
+| --- | --- |
+| Joint catalog and fresh state | The catalog supplies names, units, limits, and coupling for the joint picker. A fresh measured sample supplies the pose to save, including changes made by hand. |
+| Autonomy profiles, wake, and stiffness | The manual profile reduces spontaneous motion during capture. Separate controls let the operator choose when to wake the robot and which joints to stiffen or relax. |
+| Touch events and a vocabulary listener | Touch and the word **capture** can trigger the same action as the capture button. The listener requests recognition from the bridge, and SSE delivers results and reports stream gaps so the app can disarm safely. |
+| Trajectories and joint controls | A single timed trajectory lets the bridge execute the edited poses. Where supported, a leased joint control sends the latest slider target for interactive adjustments. The app follows operation results and uses cancellation for unfinished work. |
+| Recordings, assets, and audio playback | Bridge-side recording captures samples or media even if the browser falls behind. The SDK verifies downloads, and a saved WAV can be played through the same bridge. |
+
+The editor, browser heartbeat, and rules for when to arm capture inputs belong
+to Recorder. The bridge supplies observations, timed playback, and cleanup
+through the same API available to another Recorder implementation. See the
+[client contract for motion and media](../../docs/client-contract.md#portable-motion-media-and-sequences).
+
 ## Verification
 
 `make check` includes this example's lint/type checks and the server integration

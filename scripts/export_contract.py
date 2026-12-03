@@ -16,10 +16,14 @@ DOCUMENTS = (
     "docs/api-plan.md",
     "docs/api-coverage.md",
     "docs/release-readiness.md",
+    "docs/runtime-design.md",
+    "docs/hardware-results-2026-12-02.md",
     "docs/increment-2-status.md",
     "docs/increment-4-status.md",
     "clients/python/README.md",
+    "examples/presentation/README.md",
     "examples/recorder/README.md",
+    "examples/wanderer/README.md",
     "scripts/conformance.py",
 )
 

@@ -1,8 +1,11 @@
 # NAO Bridge Python client
 
-The replacement client provides `Nao` and `AsyncNao` for the version 1.6 HTTP/SSE
-contract. Package version 0.2 removes the old `NAOBridgeClient` API. Python 3.10+
-is supported; a NAOqi installation is unnecessary on the client.
+Use `Nao` or `AsyncNao` with Python 3.10+ to call the bridge over HTTP and SSE.
+The SDK runs independently of the robot's NAOqi installation. Start with
+[How the API works](../../README.md#how-the-api-works), or see the
+[v1 task equivalents](../../README.md#coming-from-v1).
+Discover the connected robot's API version and features with `robot.info()`
+and `robot.capabilities()`.
 
 From this directory, `uv sync --locked` creates the development environment. Other
 applications can install this directory with their normal Python package manager.
@@ -44,7 +47,7 @@ asyncio.run(main())
 | `speech.listen(vocabulary, ...)`, `.get_listener(id)` | Owned vocabulary listener and current readiness |
 | `listener.configure(...)`, `.pause()`, `.resume()`, `.stop()` | Accepted configuration changes and explicit cleanup |
 | `listener.wait_configured()`, `.wait_ready()`, `.refresh()` | Distinguish applied configuration from observed listening |
-| `robot.stop(wait=True)` | Priority stop for implemented speech and motion work |
+| `robot.stop(wait=True)` | Priority, robot-wide stop with a report of confirmed and unresolved work |
 | `motion.joints()`, `.postures()`, `.state(...)` | Joint limits/chains/coupling and shared measured/commanded state |
 | `motion.wake()`, `.rest()`, `.set_stiffness(...)`, `.posture(...)` | Explicit preparation with session ownership |
 | `motion.move_joints(...)`, `.head(...)`, `.hand(...)`, `.play(...)` | Finite absolute targets and portable trajectories; optional same-session replacement |
@@ -53,7 +56,12 @@ asyncio.run(main())
 | `motion.set_joint_targets(...)` | One ordered target update; no background refresh |
 | `motion.joint_control(...)` | Scoped latest-target refresh and cancellation on exit |
 | `motion.set_velocity(...)`, `motion.velocity(...)` | One-shot or scoped robot-frame velocity leases with controlled stop |
-| `autonomy.configure(...)`, `.state(...)` | Explicit discovered settings and observed values |
+| `autonomy.profiles()`, `.apply(...)` | Inspect and apply bridge presets, with explicit partial application or restoration options |
+| `autonomy.configure(...)`, `.state(...)` | Set individual discovered autonomy controls and read observed values |
+| `lights.groups()`, `.set(...)` | Discover light groups and apply color or brightness transitions |
+| `sequences.validate(script)`, `.run(script)` | Preflight and run a finite script with ordered or parallel steps |
+| `recordings.samples(...)`, `.camera(...)`, `.microphone(...)` | Start bounded recordings and track their finalization |
+| `assets.download(...)`, `audio.play(...)` | Verify and save retained assets or play a WAV asset on the robot |
 | `operations.get(id)`, `operations.list(...)` | Retained operation history for this session |
 | `operation.refresh()`, `.wait(timeout=...)`, `.cancel(wait=...)` | Authoritative status, bounded local wait, explicit cancellation |
 | `events.types()`, `events.subscribe(...)` | Native touch, lifecycle events and sampled state |

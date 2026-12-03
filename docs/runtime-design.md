@@ -1,8 +1,14 @@
 # Runtime and event transport design
 
-Status: architecture and implementation direction, 6 November 2026. The maintained-base Python/ASGI split is implemented for increment 1; see [implementation evidence](implementation-status.md). Physical robot behavior and Apple Silicon acceptance remain separate gates. Media, motion and sequences below describe later increments.
+This guide explains the two-process architecture, packaging, and transport
+choices. The [API coverage map](api-coverage.md) lists the public surface.
+See the [release evidence](release-readiness.md) for physical robot and platform
+verification.
 
-The [original container experiment](runtime-experiment.md) and [maintained-base comparison](inverted-packaging-experiment.md) provide executable packaging and IPC evidence for Linux amd64. It exercises the complete pinned candidate dependency set beside the real SDK; the production increment-1 suite adds API/agent supervision and HTTP/SSE conformance. Physical robot behavior and Apple Silicon acceptance remain separate gates.
+The Linux amd64 packaging experiments exercised the pinned dependency set beside
+the real SDK. The production fixture suite also checks API and agent supervision
+and HTTP/SSE conformance. [Original experiment](runtime-experiment.md) ·
+[Maintained-base comparison](inverted-packaging-experiment.md)
 
 ## Two processes, one container
 
@@ -35,15 +41,21 @@ One agent owns the robot, and one API process owns its public state. Do not star
 
 ## Why modern Python first
 
-The API workload is chiefly protocol/state coordination and I/O. Modern Python offers typed domain models, async I/O, schema tooling, and the same testing/tooling ecosystem as the initial client. Start with an ASGI application; FastAPI/Starlette with Uvicorn is the candidate stack to pin and prove in 1A. Keep the canonical OpenAPI/JSON schemas independent of framework-generated models, and test for drift. Heavy encoding or checksumming must not block the event loop.
+The API mainly coordinates requests, observations, and file I/O. It uses
+FastAPI and Starlette on Uvicorn for asynchronous HTTP and events. Modern
+Python also gives the server and first SDK a shared testing ecosystem. The
+canonical OpenAPI and JSON Schema files define the wire contract, and CI
+checks the implementation against them.
 
-Rust is a credible alternative: explicit ownership and a suitably linked binary can simplify some deployment constraints. It does not remove distributed-state, cancellation, native-task, or robot-disconnect problems, and a future Rust client does not require a Rust server. We should not add a second modern implementation language solely for hypothetical throughput. Reconsider Rust if the Python stack cannot be packaged reproducibly beside the SDK, or measured resource/latency constraints justify the cost.
-
-The [FastAPI concurrency documentation](https://fastapi.tiangolo.com/async/) describes async request handling; the project's [SSE](https://fastapi.tiangolo.com/tutorial/server-sent-events/) and [WebSocket](https://fastapi.tiangolo.com/advanced/websockets/) documentation establish that either transport is available in the candidate modern stack. These establish available mechanisms, not benchmark results for NAO Bridge.
+A Rust server could simplify some deployment constraints. The Linux packaging
+tests established that modern Python can run beside the pinned SDK, and the
+language-neutral contract lets a future Rust client use that deployment.
+Measured resource or latency constraints could justify revisiting the server
+language.
 
 ## Selected packaging and fallback
 
-Use a pinned Ubuntu 24.04 base with the original Python 2 interpreter, the pinned qi wheel and required legacy libraries in a private prefix, alongside a separately pinned modern Python/ASGI runtime. The [maintained-base experiment](inverted-packaging-experiment.md) passes the full Linux amd64 integration suite, binary dependency audit and synthetic media execution. Adopt that direction for production integration; keep the proven legacy-base recipe as a comparison reference. Apple Silicon and real-robot validation of the current image remain open; earlier hardware results are tied to their [recorded images](implementation-status.md).
+Use a pinned Ubuntu 24.04 base with the original Python 2 interpreter, the pinned qi wheel and required legacy libraries in a private prefix, alongside a separately pinned modern Python/ASGI runtime. The [maintained-base experiment](inverted-packaging-experiment.md) passes the full Linux amd64 integration suite, binary dependency audit and synthetic media execution. Production uses that packaging; the legacy-base recipe remains a comparison reference. Apple Silicon and real-robot validation of the current image remain open; earlier hardware results are tied to their [recorded images](implementation-status.md).
 
 The old Ubuntu Flask package was a deliberate workaround for unavailable legacy PyPI dependencies. The recipe copies the Python 2 interpreter and private libraries from an immutable donor stage, omitting Flask and unrelated application packages. Hardware testing exposed a cancellation-protocol incompatibility in the donor's qi binding. The runtime now installs the official, hash-pinned qi 1.6.7 Python 2 wheel and omits the donor SDK; its dependencies are bundled or supplied by the private libraries and maintained base, without resolving old Python dependencies from PyPI. Preserve the interpreter ABI; a Python 2 rebuild is a separate change requiring the same tests. See the [packaging inputs](../server/packaging/README.md).
 
@@ -55,7 +67,7 @@ The tested modern interpreter is a [python-build-standalone](https://gregoryszor
 
 ## Internal protocol
 
-Start with versioned newline-delimited JSON over a permission-restricted local Unix socket. It is private to the two supervised processes, never an exposed TCP/HTTP service. Use named messages with a bounded frame size, request ID, API/agent instance IDs, connection/control generation, action, and typed payload. Replies distinguish accepted, completed, rejected, and unknown native outcomes; notifications preserve structured values. No pickle, Python expressions, or arbitrary proxy method strings.
+The agent protocol uses versioned newline-delimited JSON over permission-restricted local Unix sockets. It is private to the two supervised processes, never an exposed TCP/HTTP service. Use named messages with a bounded frame size, request ID, API/agent instance IDs, connection/control generation, action, and typed payload. Replies distinguish accepted, completed, rejected, and unknown native outcomes; notifications preserve structured values. No pickle, Python expressions, or arbitrary proxy method strings.
 
 Maintain separate bounded control/response, observation, and bulk-media paths so a camera stream or slow client cannot prevent a stop/heartbeat. A shared file or framed binary transfer can carry bounded media using validated opaque handles; do not embed large base64 frames in command JSON. Define ownership, finalization, cancellation, size limits, and cleanup for transferred buffers/files. Public assets remain managed by the modern process.
 
@@ -64,8 +76,10 @@ control, and observation Unix-socket lanes. Interactive updates use a bounded
 latest-target slot and independent expiry/hold workers, not the ordinary native
 worker queue. The priority lane retains request capacity when control traffic is
 busy. Both the private control path and HTTP operation lifecycle are tested in the
-SDK fixture. Python control helpers have socket-level integration coverage; progress is tracked in
-[increment-2-status.md](increment-2-status.md). Bulk media transfer remains later work.
+SDK fixture. Python control helpers have socket-level integration coverage in
+[increment 2](increment-2-status.md). Still images, camera frames, microphone
+blocks, and playback buffers use bounded private file handoffs. The API handles
+public media and storage separately from its command lanes.
 
 Protocol fixtures must cover version mismatch, partial/malformed frames, unexpected EOF, request timeout after native dispatch, duplicate request IDs, stale generations, saturated queues, and agent restart. Never retransmit uncertain side-effecting native calls merely because an IPC response was lost. Translate ambiguity into the public Operation's `unknown` state.
 
@@ -85,15 +99,22 @@ For processes in the same Linux container/time namespace, the experiment confirm
 
 The modern process owns the recovery workflow; the agent owns evidence about native dispatch/stop. Log correlated IDs across both processes and define process/agent readiness separately from robot connectivity. Test both graceful shutdown and forced process termination in the actual combined container.
 
-Evaluate whole-container restart as a simpler operational recovery option in 1A, but do not treat it as a replacement for these failure semantics. Pipe/socket EOF detects closure, not a frozen or deadlocked process that retains its descriptors; the experiment's frozen-API case requires an independent liveness deadline. Setpoint TTL alone does not cover other in-flight native work. A fresh container also cannot prove earlier robot-side tasks stopped, and generation fencing remains necessary for session revocation and queued work while processes are alive. The current contract retains API diagnostics after agent loss. Compare lost diagnostics/operation evidence, shutdown ordering, bounded stop attempts, and fresh-start behavior before changing that choice; do not implement two recovery modes speculatively.
+The supervisor can restart the agent while keeping the API's diagnostics and
+operation records available. The agent uses an independent liveness deadline
+to detect a frozen API with open sockets. After restart, retained records
+identify native work whose outcome still needs confirmation. A whole-container
+restart clears those in-memory records.
 
-API state is process-local. A fresh API instance does not reload operations, sessions, subscriptions, idempotency keys or resource ownership. There is no operation journal or data volume requirement in increment 1. Agent restarts retain only the state still held by the running API. Neither kind of restart proves that robot-side work stopped; do not automatically replay it.
+API state is process-local. A fresh API instance does not reload operations, sessions, subscriptions, idempotency keys or resource ownership. A data volume is optional and retains recording assets only. Agent restarts retain only the state still held by the running API. Neither kind of restart proves that robot-side work stopped; do not automatically replay it.
 
 ## Recording acquisition and asset storage
 
-Resolve acquisition separately for video and audio in 1A, with full recording acceptance in 4B. Prefer acquisition through NAOqi into bounded bridge-side buffers: camera images from the video-device subscription and microphone buffers through the SDK's supported callback/module mechanism. This avoids making robot filesystem access or SSH access a deployment prerequisite. Native robot-side recorders are alternatives to measure, not an automatic shortcut: a bridge Asset then requires reliable file retrieval, quota/cleanup on both machines, file-access setup, and recovery after interrupted recording or transfer. Keep robot filenames private and never infer that arbitrary robot files can be downloaded through the public API.
-
-Start the video-format experiment with MJPEG in one explicitly selected container, with WAV as the initial audio candidate where supported. JPEG frames still need a tested encoder and a valid container muxer; this is not a promise of zero codec dependencies. Encode/mux in bounded modern-process workers, outside the event loop and priority IPC path. Test decoding and seeking in the intended applications, rate/size tradeoffs, and stream timestamps before advertising formats. H.264 is a later requirement-driven option.
+The agent acquires camera frames and microphone blocks through NAOqi. It hands
+bounded buffers to the API, which encodes and finalizes media outside the event
+loop. The public API serves PNG stills, an HTTP stream of JPEG preview frames,
+MJPEG AVI recordings, and PCM WAV recordings. Acquisition and encoding stay
+on the bridge, so applications can download finalized assets with ordinary
+HTTP without needing access to the robot filesystem.
 
 Write sample recordings in the modern process from the same acquisition feed as `/state` and `state.sample`, before per-viewer coalescing or drops. A recording has its own bounded writer queue and explicit loss markers; it must not depend on an SSE subscriber keeping up.
 
@@ -108,11 +129,10 @@ watchdog/actuator stop path. Public priority stop leaves an in-flight configurat
 to finish in order while the API requests producer shutdown; cutting through a
 native language/vocabulary setter could leave its outcome uncertain.
 
-The native shared sampler has four permanent, supervised workers: sensors
-(contacts/battery), joints, motion/posture, and autonomy. Each runs one acquisition
-at a time with a requested 10 Hz cadence; a slow group cannot occupy another
-group's worker. Native call timeouts remain bounded. A failed group reports its
-own unavailable reading without discarding unrelated services. Discovery and
+The native shared sampler has supervised workers for sensors, joints, motion,
+autonomy, and lights. Each group runs one acquisition at a time, so a slow group
+cannot occupy another group's worker. Native call timeouts remain bounded.
+Independent groups continue sampling if a group becomes unavailable. Discovery and
 connection monitoring run separately. Reconnect changes the sampler generation
 and captures new service adapters; old in-flight results are discarded before
 publication. Workers are reused across reconnects, so failures cannot accumulate

@@ -1,22 +1,19 @@
-# Using contract 1.9.0 over HTTP
+# NAO Bridge HTTP guide
 
-For interactive requests, open the bridge's `/docs` page (also linked from `/`).
-Swagger UI and all its assets are bundled, including for offline use. Click
-**Try it out** on an endpoint.
-See the [browser walkthrough](../README.md#explore-the-api-in-a-browser) for sessions
-and command execution. Browser applications on other origins can use the same
-HTTP/SSE endpoints without bridge configuration.
+Start with [How the API works](../README.md#how-the-api-works) for the concepts
+and a first command in [Swagger UI](../README.md#explore-the-api-in-a-browser)
+or [Python](../README.md#use-the-python-client). This guide gives request
+examples and explains what the responses mean.
 
-The current surface includes increment 1, contact sensors, joint/posture discovery,
-shared motion state, finite joint/trajectory commands, stiffness, wake/rest and
-posture commands, explicit autonomy settings, and the joint-control HTTP lifecycle.
-Joint controls are available in software fixtures; physical availability stays
-false until controlled-hold acceptance. Python raw setters and control scopes are
-implemented; media and sequences remain in progress.
-The Python client is optional.
+Read `info.version` from the running bridge's `/api/openapi.json` for its contract
+version. The [canonical contract bundle](../contracts/README.md) defines routes
+and schemas. Read `GET /api/robot/capabilities` to see which features the current
+connection supports. The [release evidence](release-readiness.md) covers
+robot-specific verification and remaining checks.
 
-Set `BRIDGE=http://127.0.0.1:3000` in your shell.
-Examples use `jq` to retain opaque IDs; no Python code is involved.
+Set `BRIDGE=http://127.0.0.1:3000` in your shell. The raw HTTP examples use
+`jq` to store IDs. [Open and renew a session](#session-command-outcome-and-cancellation)
+before sending a command. Discovery and state reads work without one.
 
 ## Discovery and state
 

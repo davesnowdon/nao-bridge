@@ -12,8 +12,8 @@ contract. [Compatibility and lifecycle guide](client-contract.md)
 | Platform or robot | Observed evidence | Remaining release checks |
 | --- | --- | --- |
 | Linux amd64 | Production image and pinned Python 2 SDK run together. CI exercises HTTP, SSE and real SDK loopback callbacks, motion/media workers and restart fencing. | Repeat the native suite on the release image and keep its digest with the results. |
-| NAO6 with NAOqi 2.8 | Speech and interruption, integrated head/hand/foot contact events, measured joint motion and replay, finite walking and priority stop, sonar, and a still with odometry passed smoke checks. WAV playback was audible. | Verify hold, stop after IPC loss, repeated motion measurements, sustained video timing, microphone callback delivery, and the physical presentation. |
-| NAOv5 with NAOqi 2.1 | Baseline speech, interruption and head contact SSE exercised. Wi-Fi delays interrupted the remaining acceptance work. | Verify the same candidate workflows with this generation's discovered settings and services. |
+| NAO6 with NAOqi 2.8 | Speech and interruption, head/hand/foot events, Recorder pose replay and sample recording, finite walking and stop, sonar, and a still with odometry passed smoke checks. WAV playback and the eye-light sequence were observed. | Time Life in both directions. Retest sustained video and vision observer cleanup. Verify microphone callbacks, controlled hold, physical stop after IPC loss, and the full presentation. |
+| NAOv5 with NAOqi 2.1 | Speech and contact events, finite head motion, a measured 10 cm SDK walk, Recorder pose/sample capture, and WAV and speech/light sequence cancellation passed. The follow-up candidate recovered autonomy discovery and disabled Life through the public API. | Retest Wanderer with the concurrent motion sampler, time Life in both directions, and repeat sustained camera timing and feed reacquisition. Verify controlled hold and physical stop after IPC loss. |
 | Apple Silicon Docker Desktop | The image targets `linux/amd64`. | Emulation and native callback behavior remain deferred. |
 
 Discovery continues to report `hardware_verified: false`. Hardware joint
@@ -24,7 +24,8 @@ Inspect each robot's capabilities for optional native services and sensor source
 [Baseline robot evidence](implementation-status.md) ·
 [Recorder gates](increment-2-status.md) · [Wanderer gates](increment-3-status.md) ·
 [NAO6 motion evidence](hardware-results-nao6-2026-11-29.md) ·
-[Media, expression and presentation gates](increment-4-status.md)
+[Media, expression and presentation gates](increment-4-status.md) ·
+[2 December checks on both robot generations](hardware-results-2026-12-02.md)
 
 ## Artifacts and workflows
 
@@ -33,7 +34,7 @@ the pinned runtime with `make test-container`, and run the mixed workload with
 `make soak-container`. The Docker deployment uses a single image and can mount
 an optional named volume for recordings. The asset store retains finalized
 files and metadata across container replacement, while session and operation
-state starts empty. [Build and deployment commands](../README.md#build-and-run-the-container)
+state starts empty. [Build and deployment commands](../README.md#run-with-a-real-nao)
 
 CI exports the versioned HTTP/SSE bundle with the canonical schemas and raw
 workflow runner. The `nao-bridge-python-distributions` CI artifact contains the

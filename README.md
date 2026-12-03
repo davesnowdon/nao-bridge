@@ -1,93 +1,153 @@
 # NAO Bridge
 
-NAO Bridge exposes NAO functionality through a language-neutral HTTP/SSE API and
-modern synchronous/asynchronous Python clients. A thin Python 2 process loads the
-NAOqi SDK; a separate modern Python process handles HTTP, sessions, operations and
-events. Both run in one Ubuntu 24.04 container.
+NAO Bridge lets applications observe and control a NAO through HTTP and Server-Sent
+Events (SSE). Explore the API in the bundled Swagger UI or use the synchronous and
+asynchronous Python clients. One container serves one robot. A modern Python
+process runs the API and a thin Python 2 agent talks to the NAOqi SDK.
 
-The replacement delivers the increment 1 foundation and increment-2 software:
-head/hand/foot state and events, joint/posture discovery, measured and
-commanded joint state, explicit wake/rest and stiffness, posture changes, absolute
-joint moves, timed trajectories and explicit autonomy settings. HTTP vocabulary
-listeners support shared recognition, pause and suppression during speech, with
-sync/async Python handles. Bounded sample recordings produce checksummed NDJSON
-assets with range downloads and sync/async recording/download helpers. A small
-[Recorder reference example](examples/recorder/README.md) demonstrates capture,
-editing, playback, sliders and explicit sample conversion using the public SDK.
-Plain speech,
-leased sessions, cancellation, priority stop, resource conflicts and recovery
-remain available. The [HTTP/SSE contract](contracts/README.md) replaces the old API.
-[Increment-2 progress](docs/increment-2-status.md) distinguishes delivered
-software from the remaining physical acceptance gates.
+## How the API works
 
-[Increment-3 work](docs/increment-3-status.md) adds passive inertial, foot-load,
-ground-contact and joint-temperature observations to the shared sensor state, plus
-explicit sonar observers and battery/sonar thresholds with sync/async SDK support.
-It adds finite walking, local planar odometry, scoped motion stop, still
-camera capture as downloadable PNG assets, and managed face detection events.
-Managed vision observers also support NAOmark landmarks and people detections
-when the native extractors are available.
-Managed previews stream live JPEG frames over HTTP, and matching previews and
-stills share camera acquisition with bounded MJPEG AVI recordings. The bridge
-plays retained PCM WAV files through the robot speaker. Microphone capture works
-against the software fixtures and remains gated on robots pending callback
-verification.
-The [Wanderer reference app](examples/wanderer/README.md) demonstrates short
-finite moves, live stop handling, a local occupancy map and pose-associated stills.
-Velocity leases are available in software fixtures. Hardware velocity remains
-disabled pending measured stop and expiry tests. The NAO6 smoke test verified
-finite walking, priority stop, live sonar and a still with odometry. See the
-[remaining hardware checks](docs/release-readiness.md).
+- **Discovery and state.** Use `GET /api/robot` for identity and connection status,
+  `GET /api/robot/capabilities` for features available on this connection, and
+  `GET /api/state` for observations such as joint angles and sensor readings.
+  Each state group reports the age and quality of its measurements. These reads
+  work without a session.
+- **Sessions and operations.** A session is a renewable lease for the commands,
+  subscriptions, and ongoing activities your app starts. Apps can share the robot
+  while the bridge prevents conflicting use of resources such as the same joints
+  or speaker. A finite command returns an operation to follow through completion.
+  HTTP 202 confirms acceptance. The operation reports success, failure,
+  cancellation, or an unknown outcome when confirmation is unavailable. Closing
+  or expiring a session initiates cleanup of its work.
+- **Events and observations.** SSE delivers live updates such as touch, speech
+  recognition, operation changes, and sampled state. A reconnect reports a gap
+  and sends current observations. Read retained operations to reconcile their
+  outcomes after a gap. Active sources such as sonar and face detection have
+  their own managed observers, which request data for the session to receive.
+- **Profiles, trajectories, and sequences.** A profile applies a named set of
+  autonomy settings. A trajectory is a timed series of joint targets. A sequence
+  is a finite script that can run actions in order or in parallel. The bridge
+  executes the timing and coordinates cancellation. The app decides what to
+  capture, where to walk, or what to present.
+- **Recordings and assets.** Recordings capture samples, video, or microphone
+  audio for a bounded time. Captures and recordings produce downloadable assets.
+  Metadata includes completion status and a checksum. An optional Docker volume
+  keeps the files across container replacement.
 
-[Increment-4 work](docs/increment-4-status.md) starts with RGB and monochrome
-light groups, session-owned fades, and actuator read-back via shared state and SSE.
-Speech options, installed behaviors, and built-in gestures are discoverable.
-Software fixtures support animated speech, installed behavior runs, and gestures.
-Server-side sequences coordinate finite actions, with child operations and
-fail-fast cancellation. The contract bundle includes a
-[portable presentation sequence](contracts/fixtures/presentation-sequence.json).
-The [presentation example](examples/presentation/README.md) preflights and runs
-the choreography using the public Python API.
-
-Robot-free tests cover real SDK loopback services and injected process failures.
-Increment-2 physical motion/hold behavior and Apple Silicon remain unverified; see the
-[delivery evidence and limitations](docs/implementation-status.md).
+The same [HTTP and SSE contract](contracts/README.md) serves Swagger, the Python
+SDK, and other clients. Read the [API coverage map](docs/api-coverage.md) for the
+available routes, or the [release evidence](docs/release-readiness.md) for what has
+been verified on robot hardware.
 
 ## Run without a robot
 
-Install uv, then from the repository root:
+Install uv and run these commands from the repository root.
 
 ```bash
 make install
-uv run --project server nao-bridge --backend fake
+uv run --project server nao-bridge --backend fake --asset-directory /tmp/nao-bridge-assets
 ```
 
-The fake backend serves the API on `127.0.0.1:3000`. It simulates speech and sampled
-contact and joint state and finite joint commands. Tests inject touch edges; the standalone fake backend does not
-invent user touches. Browse `http://127.0.0.1:3000/` for interactive Swagger UI.
+The fake backend listens at `http://127.0.0.1:3000`. It simulates robot state and
+commands, and the asset directory lets you try captures and recordings. Use
+the [native fixture](#run-the-native-sdk-fixture) when you need synthetic touch
+events. If port 3000 is in use, add `--port 3001` and use that port in the
+browser and examples below.
 
-```bash
-uv run --project clients/python python clients/python/example_usage.py
-uv run --project clients/python python clients/python/examples/events.py
-uv run --project examples/recorder nao-bridge-recorder
-uv run --project clients/python python examples/presentation/present.py
-```
+## Run with a real NAO
 
-The Recorder example opens a local UI at `http://127.0.0.1:8123`; its assets are
-included. The fake backend enables slider controls for software demonstrations.
-Hardware sliders remain unavailable until the physical hold gate passes.
-
-## Build and run the container
-
-The bundled SDK requires Linux amd64. Build from the repository root:
+Use Docker on a Linux amd64 host that can reach the powered-on robot over the
+network. The image bundles the API server and the Python 2 NAOqi agent. Run
+these commands from the repository root and replace `192.168.1.100` with your
+NAO's IP address.
 
 ```bash
 make image
-export NAO_IP='192.168.1.100'
 docker run --rm --init --name nao-bridge \
   -p 127.0.0.1:3000:3000 \
-  -e NAO_IP nao-bridge-core
+  -e NAO_IP=192.168.1.100 \
+  nao-bridge-core
 ```
+
+In another terminal, check that the bridge has connected to the robot.
+
+```bash
+curl -fsS http://127.0.0.1:3000/api/robot
+```
+
+Look for `"backend":"naoqi"` and `"connection":"connected"` in the response, then
+open Swagger UI at <http://127.0.0.1:3000/docs>. If port 3000 is already in use,
+change the host-side mapping to `-p 127.0.0.1:3001:3000` and use port 3001 in
+the URLs. Press Ctrl+C in the Docker terminal to stop the bridge.
+
+## Explore the API in a browser
+
+Open <http://127.0.0.1:3000/docs>. Swagger UI and its assets are bundled. Expand
+an endpoint and click **Try it out**, then **Execute**. Swagger adds the
+`/api` prefix to its requests.
+
+1. Run `GET /robot` to see the robot identity, connection, and backend.
+2. Open a session with `POST /sessions` and `{"name":"swagger-demo"}`. Copy its
+   `id` into the **X-Session-ID** header field on the following requests. The
+   default lease is 30 seconds. To keep it open while exploring, send
+   `PATCH /sessions/{session_id}` with the same ID in the path and header and
+   body `{}`. The response gives the expiry and suggested renewal interval.
+3. Run `POST /speech/utterances` with `{"text":"Hello from NAO Bridge"}`.
+   The response includes the ID of the speech operation.
+4. Read `GET /operations/{operation_id}` with that ID. A `succeeded` result means
+   the backend confirmed the utterance finished. On the fake backend the
+   utterance is simulated.
+5. Close the session with `POST /sessions/{session_id}/close` and `{}`. This
+   returns a cleanup operation. Use the same operation read to check its outcome.
+
+Follow the [HTTP walkthrough](docs/http-api.md) for raw requests and the
+[Python events example](clients/python/examples/events.py) for live SSE. Swagger
+can create a subscription and show its configuration. Use an SSE client to
+follow events as they arrive.
+
+## Use the Python client
+
+The same workflow uses a Python context manager. The SDK opens the session on
+the first command or subscription, renews it, and closes it on context exit.
+`say()` waits for completion by default. Pass `wait=False` to get an operation
+handle right after acceptance.
+
+```python
+from nao_bridge_client import Nao
+
+with Nao("http://127.0.0.1:3000") as nao:
+    print(nao.robot.info())
+    operation = nao.speech.say("Hello from NAO Bridge", timeout=10)
+    print(operation.id, operation.status)
+```
+
+Run the [speech example](clients/python/example_usage.py) with
+`uv run --project clients/python python clients/python/example_usage.py`.
+Pass the bridge URL as the last argument if it uses another port. See the
+[Python client guide](clients/python/README.md) for `AsyncNao` and the domain helpers. [The client contract guide](docs/client-contract.md) explains the
+lifecycle for anyone implementing another client.
+
+## Coming from v1
+
+The rewrite uses `/api` and the Python `Nao` and `AsyncNao` clients. These are the
+entry points for three common v1 tasks.
+
+| Task | v1 | Rewrite |
+| --- | --- | --- |
+| Check status | `GET /api/v1/status` | `GET /api/robot` for connection, `GET /api/robot/capabilities` for features, and `GET /api/state` for observations |
+| Say something | `POST /api/v1/speech/say`, or `client.say(...)` | `POST /api/speech/utterances` with a session and follow the operation, or `nao.speech.say(...)` |
+| Take a picture | `GET /api/v1/vision/top/vga?format=jpeg` | `POST /api/vision/captures`, wait for the operation, then download its PNG asset. Python provides `nao.vision.capture(...)` and `nao.assets.download(...)`. |
+
+## Examples
+
+- [Recorder](examples/recorder/README.md) captures measured joint poses, edits and
+  plays trajectories, and downloads sample and media recordings.
+- [Wanderer](examples/wanderer/README.md) reacts to live observations, takes
+  bounded steps, and saves photos alongside pose metadata.
+- [Presentation](examples/presentation/README.md) validates and runs a sequence
+  with speech, a gesture, and lights in parallel.
+
+## Container deployment
 
 Browser apps can connect from any origin without bridge configuration. CORS
 preflight requests and session headers are supported automatically.
@@ -109,12 +169,6 @@ For persistent recordings, add `--mount type=volume,source=nao-bridge-assets,tar
 before the image name. Reuse the same volume for that robot when replacing the
 container. Docker creates the named volume on first use.
 
-For a local fake server with recording enabled:
-
-```bash
-uv run --project server nao-bridge --backend fake --asset-directory /tmp/nao-bridge-assets
-```
-
 Storage defaults are a 256 MiB content quota, 256 retained/active assets and seven
 days' retention. Set `--asset-quota-bytes` / `NAO_BRIDGE_ASSET_QUOTA_BYTES` and
 `--asset-retention-seconds` / `NAO_BRIDGE_ASSET_RETENTION_SECONDS` as needed.
@@ -123,46 +177,12 @@ bridge process may own it. Local runs without a directory keep recording unavail
 Storage initialization failure disables recordings/assets while robot control
 continues. Existing finalized assets remain downloadable after a later write failure.
 
-To exercise the actual SDK without a robot, use `--backend native-fixture`. This
-registers local fixture services and produces synthetic head/hand/foot contacts through the
-real SDK callback path. It is explicitly identified as a fixture in discovery.
+### Run the native SDK fixture
 
-## Explore the API in a browser
-
-Open `http://<bridge>:3000/` (or `/docs`). Swagger UI is bundled with the bridge;
-there is no separate download, installation, CDN or internet requirement.
-
-Expand an endpoint, click **Try it out**, then **Execute**. Start with `GET /robot`.
-For commands, create a session with `POST /sessions` and body `{}`, then copy the
-returned `id` into the `X-Session-ID` header field on command requests. For example,
-call `POST /speech/utterances` with `{"text": "Hello"}` and inspect the returned
-operation with `GET /operations/{operation_id}`. Renew the session before its
-advertised lease expires, or create a new one. Requests act on the configured
-backend; use `--backend fake` to experiment without a robot.
-
-Swagger UI exercises ordinary HTTP endpoints; use the Python events example or an SSE client to observe
-live event streams (Swagger UI does not display events as they arrive).
-
-## Use the Python client
-
-```python
-from nao_bridge_client import Nao
-
-with Nao() as nao:
-    print(nao.robot.info())
-    operation = nao.speech.say("Hello from NAO Bridge", timeout=10)
-    print(operation.id, operation.status)
-```
-
-[`Nao` and `AsyncNao`](clients/python/README.md) manage session renewal, local
-operation waiting and bounded event streams. Commands are ordinary HTTP requests;
-SSE carries observations. Reconnecting reports a gap and current state, without
-replaying action triggers. MQTT and a second container are unnecessary.
-
-Other clients can use the [HTTP walkthrough](docs/http-api.md),
-[OpenAPI/schema bundle and fixtures](contracts/README.md), and
-[language-neutral lifecycle guide](docs/client-contract.md). A future Rust/Tauri
-client is supported by the design but is not implemented here.
+To exercise the SDK without a robot, append `--host 0.0.0.0 --backend native-fixture`
+after the image name in the [Docker command](#run-with-a-real-nao). The fixture registers local
+services and sends synthetic head, hand, and foot contact events through the SDK.
+`GET /api/robot` identifies this backend as `native-fixture`.
 
 ## Develop and verify
 

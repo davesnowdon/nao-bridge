@@ -1,6 +1,9 @@
 # NAO Bridge API plan
 
-Status: implementation plan, 6 November 2026. Numerical defaults and hardware-dependent details below are design targets to validate during delivery. The increment 1 surface is implemented; later domains remain planned. [Implementation status](implementation-status.md) and the [canonical contract](../contracts/README.md) identify the delivered subset.
+This plan records the original design targets from 6 November 2026. For the
+current API, use the [getting-started guide](../README.md#how-the-api-works),
+[coverage map](api-coverage.md), and [canonical contract](../contracts/README.md).
+See the [release evidence](release-readiness.md) for hardware acceptance.
 
 Read alongside the [delivery plan](delivery-plan.md), [runtime design](runtime-design.md), [client contract guide](client-contract.md), and [research evidence](research-notes.md).
 
@@ -413,7 +416,7 @@ On robot/agent loss, keep diagnostics available, mark uncertain operations unkno
 Use one container per robot with its robot address, stable ID, callback address
 where needed, and numeric resource limits. Mount an asset volume when files
 need to outlive the container. The modern API serves HTTP/SSE in the same image
-as the private pinned Python 2 and NAOqi bundle. See the [container instructions](../README.md#build-and-run-the-container).
+as the private pinned Python 2 and NAOqi bundle. See the [container instructions](../README.md#run-with-a-real-nao).
 
 Browser apps can connect from any origin without per-application bridge configuration. Serve permissive CORS responses for requests and errors, handle preflight, and expose response headers used by clients. Browser SSE clients use fetch streaming to send the session header. The bundled API explorer runs from the bridge origin without additional setup.
 
