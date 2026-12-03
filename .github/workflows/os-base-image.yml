@@ -5,10 +5,19 @@ name: Publish OS base image
 # not need that service. Push a Git tag named os-base-<snapshot>, for example
 # os-base-20261106T180000Z, on the commit whose package lock should be built.
 # The image is published as davesnowdon/nao-bridge-os-base:<snapshot>.
+# The workflow can also be run by hand against any branch or tag. GitHub offers
+# that only for workflows on the default branch, so it has no effect until this
+# file reaches main.
 # See server/packaging/README.md.
 on:
   push:
     tags: ['os-base-*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Image tag to publish, normally the snapshot timestamp, for example 20261106T180000Z'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -24,9 +33,15 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.1.7
-      - name: Take the image tag from the Git tag
+      - name: Choose the image tag
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          tag="${GITHUB_REF_NAME#os-base-}"
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            tag="$INPUT_TAG"
+          else
+            tag="${GITHUB_REF_NAME#os-base-}"
+          fi
           if ! printf '%s' "$tag" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'; then
             echo "::error::'$tag' is not a valid image tag."
             exit 1
@@ -42,7 +57,7 @@ jobs:
       - name: Refuse to replace a published tag
         run: |
           if docker buildx imagetools inspect "$IMAGE:$TAG" > /dev/null 2>&1; then
-            echo "::error::$IMAGE:$TAG is already published. Use a new Git tag, for example os-base-$TAG-2."
+            echo "::error::$IMAGE:$TAG is already published. Use a new image tag, for example $TAG-2."
             exit 1
           fi
       - name: Build and push the os-base stage
