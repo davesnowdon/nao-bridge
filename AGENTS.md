@@ -1,5 +1,7 @@
 # Project decisions
 
+- Animated speech and installed behaviour runs are standard robot functions. Enable them when their native prerequisites are available. Track physical cancellation evidence separately and report an uncertain stop as unknown.
+
 - The replacement API has no v1, FluentNao, or existing application compatibility requirement. FluentNao is inspiration, not a public contract. Prefer a small, coherent API for common robot tasks over exposing every NAOqi method.
 - Events use SSE without historical replay in the first contract; reconnect reports a gap and fresh state. Commands use HTTP. No required MQTT or extra container.
 - The language-neutral HTTP/SSE contract is authoritative; Python is its first client. Keep robot semantics/defaults on the server and document client lifecycle behavior independently of Python. Future Rust/other clients are design considerations, not implementation scope for the four increments.

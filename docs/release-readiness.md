@@ -17,10 +17,12 @@ contract. [Compatibility and lifecycle guide](client-contract.md)
 | Apple Silicon Docker Desktop | The image targets `linux/amd64`. | Emulation and native callback behaviour remain deferred. |
 
 Discovery continues to report `hardware_verified: false`. Hardware joint
-setpoints, velocity, head tracking, built-in gestures,
-installed behaviour execution and microphone capture remain gated where physical
+setpoints, velocity, head tracking, built-in gestures
+and microphone capture remain gated where physical
 acceptance is missing.
-Animated speech has an explicit [hardware test opt-in](hardware-acceptance.md#animated-speech).
+Animated speech and installed behaviours run by default when their native services
+are available. Their physical cancellation checks remain outstanding on both robots.
+[Hardware checks](hardware-acceptance.md#animated-speech)
 Inspect each robot's capabilities for optional native services and sensor sources.
 [Baseline robot evidence](implementation-status.md) ·
 [Recorder gates](increment-2-status.md) · [Wanderer gates](increment-3-status.md) ·

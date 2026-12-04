@@ -309,18 +309,8 @@ def test_stop_during_light_fade_waits_for_actual_completion(agent_module):
     assert agent.stop(stop)["results"]["fade"] == reply["result"]
 
 
-@pytest.mark.parametrize("opt_in", [False, True])
-def test_native_animated_speech_requires_opt_in_and_motion_services(
-    agent_module, monkeypatch, opt_in
-):
-    monkeypatch.setenv("NAO_AGENT_ROOT", "/unused")
-    monkeypatch.setenv("NAO_ROBOT_ADDRESS", "unused")
-    monkeypatch.setenv("NAO_ROBOT_PORT", "9559")
-    monkeypatch.setenv("NAO_AGENT_BACKEND", "naoqi")
-    monkeypatch.delenv("NAO_BRIDGE_ENABLE_ANIMATED_SPEECH", raising=False)
-    if opt_in:
-        monkeypatch.setenv("NAO_BRIDGE_ENABLE_ANIMATED_SPEECH", "1")
-    driver = agent_module.Agent().driver
+def test_native_animated_speech_available_with_motion_services(agent_module):
+    driver = agent_module.NativeDriver("unused", lambda *args: None)
     driver.session = types.SimpleNamespace(
         service=lambda *args, **kwargs: types.SimpleNamespace(value=lambda timeout: object())
     )
@@ -328,14 +318,47 @@ def test_native_animated_speech_requires_opt_in_and_motion_services(
     driver.motion = driver.safety_motion = object()
     driver.locomotion = types.SimpleNamespace(catalog={"available": True})
     driver.discover_animated_speech()
-    assert driver.description["speech"]["animated"]["available"] is opt_in
-    assert not driver.behavior_stop_verified and not driver.velocity_stop_verified
+    assert driver.description["speech"]["animated"]["available"] is True
     driver.safety_motion = None
     driver.discover_animated_speech()
     assert driver.description["speech"]["animated"] == {
         "available": False,
         "reason": "native_service_unavailable",
     }
+
+
+def test_native_behavior_uses_live_installation_even_outside_catalogue(agent_module):
+    from behaviors import BehaviorError, Behaviors
+
+    installed = [f"package/{i:03d}" for i in range(513)]
+    manager = types.SimpleNamespace(
+        getInstalledBehaviors=lambda: installed,
+        isBehaviorInstalled=installed.__contains__,
+        isBehaviorRunning=lambda name: False,
+    )
+    session = types.SimpleNamespace(
+        service=lambda *args, **kwargs: types.SimpleNamespace(value=lambda timeout: manager)
+    )
+    adapter = Behaviors(
+        session, session, None, lambda obj, method, *a: getattr(obj, method)(*a), None
+    )
+    assert adapter.catalog["available"] and adapter.catalog["truncated"]
+    installed.append("new/hello")
+    names = ["package/512", "new/hello"]
+    assert not set(names).intersection(adapter.names)
+    assert adapter.installed_names(names) == sorted(names)
+    for name in names:
+        adapter.prepare(name)
+    with pytest.raises(BehaviorError, match="not installed: missing"):
+        adapter.prepare("missing")
+
+    def unavailable(name):
+        raise RuntimeError("manager disconnected")
+
+    manager.isBehaviorRunning = unavailable
+    with pytest.raises(BehaviorError, match="manager disconnected") as error:
+        adapter.prepare("new/hello")
+    assert error.value.code == "robot_unavailable"
 
 
 @pytest.mark.parametrize("unconfirmed", [None, "speech", "joints", "locomotion", "future"])

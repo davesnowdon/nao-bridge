@@ -12,13 +12,13 @@ from nao_bridge_client import AsyncNao, BehaviorChangedData, Nao  # noqa: E402
 RUN = "/api/behaviors/runs"
 
 
-async def test_discover_with_run_gate_closed(rig):
+async def test_discover_without_native_stop_service(rig):
     async with rig() as (client, core, backend):
-        core.info["behaviors"].update(available=False, reason="hardware_behavior_stop_unverified")
+        core.info["behaviors"].update(available=False, reason="native_stop_unavailable")
         page = (await client.get("/api/behaviors")).json()
         VALIDATORS["BehaviorPage"].validate(page)
         assert [item["name"] for item in page["items"]] == ["fixture/greet", "fixture/long"]
-        assert page["support"]["reason"] == "hardware_behavior_stop_unverified"
+        assert page["support"]["reason"] == "native_stop_unavailable"
         _, headers = await new_session(client)
         refused = await client.post(RUN, headers=headers, json={"name": "fixture/greet"})
         assert refused.status_code == 422

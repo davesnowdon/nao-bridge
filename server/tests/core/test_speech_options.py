@@ -17,15 +17,15 @@ async def test_speech_options_distinguish_ordinary_speech_and_animated_gate(rig)
         _, headers = await new_session(client)
         core.info["speech"]["animated"] = {
             "available": False,
-            "reason": "hardware_animated_stop_unverified",
+            "reason": "native_service_unavailable",
         }
         options = (await client.get("/api/speech/options")).json()
         VALIDATORS["SpeechOptions"].validate(options)
         assert options["support"]["status"] == "available"
-        assert options["animated"]["reason"] == "hardware_animated_stop_unverified"
+        assert options["animated"]["reason"] == "native_service_unavailable"
         gated = await client.post(SPEECH, headers=headers, json={"text": "Hello", "animated": True})
         assert gated.status_code == 422
-        assert gated.json()["error"]["details"]["reason"] == "hardware_animated_stop_unverified"
+        assert gated.json()["error"]["details"]["reason"] == "native_service_unavailable"
         assert not backend.calls
         plain = await client.post(SPEECH, headers=headers, json={"text": "Hello", "volume": 0})
         assert plain.status_code == 202

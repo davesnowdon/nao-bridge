@@ -20,6 +20,13 @@ class BehaviorError(ValueError):
         self.code = code
 
 
+def sdk_message(error):
+    value = error.args[0] if error.args else type(error).__name__
+    if isinstance(value, bytes):
+        value = value.decode("utf-8", "replace")
+    return type(u"")(value)[:512]
+
+
 def valid_name(value):
     if not isinstance(value, string_type) or not value.strip() or CONTROL.search(value):
         return False
@@ -41,7 +48,7 @@ def names_from(value):
 
 
 class Behaviors(object):
-    def __init__(self, session, safety_session, memory, call, observe, verified):
+    def __init__(self, session, safety_session, memory, call, observe):
         self.service = None
         self.safety = None
         self.call = call
@@ -55,17 +62,19 @@ class Behaviors(object):
                         "events": False, "discovered": False, "truncated": False}
         try:
             self.service = session.service("ALBehaviorManager", _async=True).value(500)
-            listed = names_from(call(self.service, "getInstalledBehaviors"))
         except Exception:
             return
-        self.names = listed[:MAX_NAMES]
-        self.catalog.update(discovered=True, truncated=len(listed) > MAX_NAMES,
-                            reason="hardware_behavior_stop_unverified")
+        try:
+            listed = names_from(call(self.service, "getInstalledBehaviors"))
+            self.names = listed[:MAX_NAMES]
+            self.catalog.update(discovered=True, truncated=len(listed) > MAX_NAMES)
+        except Exception:
+            pass
         try:
             self.safety = safety_session.service("ALBehaviorManager", _async=True).value(500)
         except Exception:
             self.catalog["reason"] = "native_stop_unavailable"
-        if verified and self.safety is not None:
+        if self.safety is not None:
             self.catalog.update(available=True, reason=None)
         try:
             subscriber = call(memory, "subscriber", EVENT)
@@ -106,12 +115,31 @@ class Behaviors(object):
                 "next_cursor": page[-1] if index + limit < len(self.names) else None,
                 "running": self.running}
 
+    def installed_names(self, requested):
+        try:
+            installed = names_from(self.call(self.service, "getInstalledBehaviors"))
+        except Exception as error:
+            raise BehaviorError("robot_unavailable", u"Cannot list installed behaviors: " + sdk_message(error))
+        return sorted(set(requested).intersection(installed))
+
     def prepare(self, name):
-        if (not self.catalog["available"] or name not in self.names
-                or self.call(self.service, "isBehaviorInstalled", name) is not True):
-            raise BehaviorError("unsupported", "Installed behavior unavailable")
-        if self.call(self.service, "isBehaviorRunning", name) is not False:
-            raise BehaviorError("resource_busy", "The native behavior is already running")
+        if not self.catalog["available"]:
+            raise BehaviorError("unsupported", "Native behavior service unavailable")
+        try:
+            installed = self.call(self.service, "isBehaviorInstalled", name)
+            if installed is False:
+                raise BehaviorError("unsupported", u"Behavior is not installed: " + name)
+            if installed is not True:
+                raise BehaviorError("robot_unavailable", u"Cannot confirm installation of " + name)
+            running = self.call(self.service, "isBehaviorRunning", name)
+            if running is True:
+                raise BehaviorError("resource_busy", u"Behavior already running: " + name)
+            if running is not False:
+                raise BehaviorError("robot_unavailable", u"Cannot confirm running state of " + name)
+        except BehaviorError:
+            raise
+        except Exception as error:
+            raise BehaviorError("robot_unavailable", u"Cannot inspect {}: {}".format(name, sdk_message(error)))
 
     def dispatch(self, name):
         return self.service.runBehavior(name, _async=True)

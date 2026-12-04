@@ -56,7 +56,7 @@ locomotion. Animated utterances verify motion readiness before dispatch.
 Both software fixtures support animated speech. The native-container fixture
 exercised the documented local configuration and stopped independent fixture
 audio and motion before the operation reported cancellation. Physical
-testing is available through the [animated speech opt-in](hardware-acceptance.md#animated-speech).
+testing uses the [standard container](hardware-acceptance.md#animated-speech).
 Both generations still need measured acceptance
 for contextual movement, per-utterance audio settings and cancellation.
 The native backend currently exposes the discovered default voice. Guarded
@@ -75,7 +75,7 @@ Contract 1.12.0 adds paginated installed behaviour discovery, observed running
 sets over HTTP/SSE and sync/async Python support. The private agent reads the
 installed catalogue once per connection. Bounded pages avoid oversized IPC
 frames, including when the robot has a large catalogue. Discovery and
-observation are independent of the native run acceptance gate.
+observation can work even when the native stop service is unavailable.
 
 Runs reserve speech output and all discovered joint, locomotion and light
 resources. The fixture verifies run completion, named cancellation, event
@@ -91,7 +91,7 @@ against PR #38 and contract 1.11.0.
 On each physical robot, acceptance still needs to verify discovery, running
 callbacks, observed completion of chosen installed behaviours and the
 distinction between the named behaviour ending and its physical effects.
-Physical runs remain gated.
+The standard container offers physical runs when the required native services are available.
 
 See [installed behaviours](http-api.md#installed-behaviours) and the
 [NAOqi behaviour manager API](https://doc.aldebaran.com/2-8/naoqi/core/albehaviormanager-api.html).
@@ -458,7 +458,7 @@ leg shape. Family readings and their effect on motion sampling cadence still
 need verification on NAOqi 2.1 and 2.8. See the
 [hardware acceptance guide](hardware-acceptance.md#measure-shared-sampling).
 
-## Stop checks before enabling gated hardware
+## Outstanding physical stop checks
 
 - Head tracking needs an in-flight priority-stop check. The native worker
   observes the stop flag and calls `stopTracker` on teardown. Measure when stop
@@ -467,4 +467,4 @@ need verification on NAOqi 2.1 and 2.8. See the
   Verify that both the selected behaviour and the motion it started have stopped.
 - If `runBehavior` returns while the behaviour remains active, the bridge reports
   an unknown outcome. Verify how to stop and reconcile that native path safely
-  before enabling behaviour execution on either firmware generation.
+  on both firmware generations.

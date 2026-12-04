@@ -620,10 +620,8 @@ output, locomotion and all discovered joint and light resources.
 
 Cancel and all-motion stop can target animated speech. Confirmation requires
 audio stop, native motion stop and a settled utterance. The bridge reports an
-unknown outcome and retains resources if confirmation is missing. The
-fixtures enable animated speech. For a supervised hardware run, set
-`NAO_BRIDGE_ENABLE_ANIMATED_SPEECH=1` on the bridge container. Discovery still
-requires the native expression and motion services. Physical acceptance is
+unknown outcome and retains resources if confirmation is missing. Animated speech is available by default when discovery finds the required
+native speech, motion and locomotion services. Physical acceptance is
 pending on both generations. [Hardware check](hardware-acceptance.md#animated-speech)
 
 ## Autonomy profiles
@@ -685,9 +683,13 @@ longer running.
 Cancel or issue an all-motion or robot stop to request a scoped native stop
 of bridge-owned behaviour work. Confirmation requires that the native stop
 returns, the run call settles and the named behaviour is reported inactive.
-An unresolved run retains its resources. Physical execution stays gated
-pending hardware verification. Discovery and running-set observations can
-still be available.
+An unresolved run retains its resources. The standard container enables runs when
+the native behaviour manager and its stop connection are available. Direct runs
+and sequence validation check installation with NAOqi, including names outside
+the paginated snapshot. For a direct run, follow the returned operation.
+A missing name fails with `unsupported`. A behaviour already running fails
+with `resource_busy`. An SDK error after dispatch can leave the outcome
+unknown. The operation includes the diagnostic from NAOqi when available.
 
 Both Python clients expose `behaviors.list(cursor=..., limit=...)` and
 `behaviors.run(name)`.

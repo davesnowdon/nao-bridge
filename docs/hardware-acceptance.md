@@ -36,11 +36,8 @@ connected. These readings describe the robot at sample time.
 
 ### Animated speech
 
-Add `-e NAO_BRIDGE_ENABLE_ANIMATED_SPEECH=1` before the image name in the
-[robot Docker command](../README.md#run-with-a-real-nao). This enables testing
-on either robot with the same image. Check `GET /api/speech/options` for
-`animated.status` and the current animated language. The ordinary container
-keeps physical animated speech disabled pending acceptance.
+Start the [standard robot container](../README.md#run-with-a-real-nao). Check
+`GET /api/speech/options` for `animated.status` and the current animated language.
 
 With the robot awake, standing and clear to gesture, run this from the repository
 root. Use an idle robot with spontaneous movement disabled so you can identify
@@ -54,6 +51,20 @@ Use `--bridge` to select another address. The script checks discovery, speaks
 a short phrase, then waits for you to interrupt a longer one. It checks the
 reported cancellation and asks whether both voice and gesture stopped before
 sending fresh speech. Repeat on each firmware generation.
+
+### Installed behaviour cancellation
+
+Choose an installed behaviour from `GET /api/behaviors` whose effects you
+recognise and that runs long enough to interrupt. Prepare the robot for that
+behaviour, then replace the example name with its exact installed name.
+
+```sh
+uv run --project clients/python python scripts/check_behavior_stop.py 'package/behavior'
+```
+
+The script waits for NAOqi to report the behaviour running and prompts you to
+cancel it. It checks that the bridge confirms the named stop and asks whether
+the physical effects stopped early. Repeat on both robot generations.
 
 ### Probing a gated microphone
 

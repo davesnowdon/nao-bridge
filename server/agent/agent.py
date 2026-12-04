@@ -28,7 +28,7 @@ from speaker import SpeakerError, SpeakerUnknown, valid_playback
 from tracker import TrackerError, TrackerUnknown
 from faces import valid_configuration as valid_faces
 from lights import valid_light
-from behaviors import MAX_PAGE as BEHAVIOR_PAGE_SIZE, valid_behavior, valid_name
+from behaviors import BehaviorError, MAX_PAGE as BEHAVIOR_PAGE_SIZE, sdk_message, valid_behavior, valid_name
 from velocity import VelocityControls
 from wire import MAX_EVENT_FRAME, MAX_FRAME, VERSION, OversizedFrame, encode, frames, monotonic
 
@@ -102,8 +102,7 @@ class Agent(object):
         if os.environ.get("NAO_AGENT_BACKEND") == "native-fixture":
             self.driver = FixtureDriver(self.observe, self.lock)
         else:
-            self.driver = NativeDriver(endpoint, self.observe, self.lock,
-                                       enable_animated_speech=os.environ.get("NAO_BRIDGE_ENABLE_ANIMATED_SPEECH") == "1")
+            self.driver = NativeDriver(endpoint, self.observe, self.lock)
         self.sampler = GroupSampler(self.observe, monotonic)
         self.controls = JointControls(self.driver, self.lock, monotonic,
                                       lambda function, *args: background(self.run_control, function, *args),
@@ -290,7 +289,7 @@ class Agent(object):
                 self.reply(replies, request, result=result)
             except Exception as error:
                 if record.get("motion_kind") in GUARDED_MOTION and record["phase"] != "queued":
-                    self.finish_guarded_motion(request, replies, record, None, failed=True)
+                    self.finish_guarded_motion(request, replies, record, None, failed=True, error=error)
                 elif future is not None and future.isCanceled() and request["action"] != "light_transition":
                     # qi reports confirmed cancellation by raising from value().
                     result = {"cancelled": True, "backend": "naoqi"}
@@ -299,12 +298,13 @@ class Agent(object):
                     self.reply(replies, request, result=result)
                 elif future is None and isinstance(error, ValueError):
                     record.update(status="rejected", finished=monotonic())
-                    self.reply(replies, request, "rejected", code=getattr(error, "code", "unsupported"), message=str(error))
+                    message = error.args[0] if isinstance(error, BehaviorError) else str(error)
+                    self.reply(replies, request, "rejected", code=getattr(error, "code", "unsupported"), message=message)
                 else:
                     record.update(status="unknown", finished=monotonic())
                     self.reply(replies, request, "unknown", message="Native completion unconfirmed")
 
-    def finish_guarded_motion(self, request, replies, record, native_result, failed=False):
+    def finish_guarded_motion(self, request, replies, record, native_result, failed=False, error=None):
         kind = record.get("motion_kind")
         with self.lock:
             stop_done = record.get("native_stop_done")
@@ -332,6 +332,8 @@ class Agent(object):
         message = {"animated_speech": "Animated speech outcome unconfirmed",
                    "gesture": "Gesture outcome unconfirmed",
                    "behavior": "Installed behavior outcome unconfirmed"}.get(kind, "Walking outcome unconfirmed")
+        if kind == "behavior" and error is not None:
+            message = u"Outcome of {} unconfirmed: {}".format(record["behavior_name"], sdk_message(error))
         self.reply(replies, request, "unknown", message=message)
 
     def run_producer(self, request, record, replies):
@@ -855,6 +857,23 @@ class Agent(object):
                             pass
                     continue
                 for request in incoming:
+                    if lane == "command" and request.get("action") == "installed_behaviors":
+                        with self.lock:
+                            problem = self.valid(request)
+                            adapter = self.driver.behaviors
+                        names = request.get("payload", {}).get("names")
+                        if problem:
+                            self.reply(replies, request, "rejected", code="session_invalid", message=problem)
+                        elif not isinstance(names, list) or not 1 <= len(names) <= 8 or not all(valid_name(name) for name in names):
+                            self.reply(replies, request, "rejected", code="invalid_request", message="Invalid behavior names")
+                        elif adapter is None:
+                            self.reply(replies, request, "rejected", code="robot_unavailable", message="Behavior service unavailable")
+                        else:
+                            try:
+                                self.reply(replies, request, result={"names": adapter.installed_names(names)})
+                            except BehaviorError as error:
+                                self.reply(replies, request, "rejected", code=error.code, message=error.args[0])
+                        continue
                     with self.lock:
                         error = self.valid(request)
                         if error:

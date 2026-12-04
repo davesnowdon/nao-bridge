@@ -616,6 +616,17 @@ class Probe:
         path = "/api/behaviors?" + urlencode({"cursor": first["next_cursor"], "limit": 1})
         last = self.request("GET", path, schema="BehaviorPage")
         assert last["items"] == [{"name": "fixture/long"}] and last["next_cursor"] is None
+        for name, installed in [("fixture/greet", True), ("fixture/missing", False)]:
+            step = {"type": "behavior", "arguments": {"name": name}}
+            plan = self.request(
+                "POST",
+                "/api/sequences/validate",
+                {"schema_version": "1.0", "root": {"type": "sequence", "steps": [step]}},
+                schema="SequenceValidation",
+            )
+            assert plan["valid"] is installed, plan
+            if not installed:
+                assert name in plan["diagnostics"][0]["message"], plan
         path = "/api/behaviors/runs"
         greeting = self.request(
             "POST", path, {"name": "fixture/greet"}, status=202, schema="Operation"
