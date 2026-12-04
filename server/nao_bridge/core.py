@@ -113,6 +113,7 @@ EVENT_TYPES = {
     "motion.fall_changed": "MotionFallChanged",
     "autonomy.changed": "AutonomyStateValue",
     "behavior.changed": "BehaviorChanged",
+    "speech.activity": "SpeechActivity",
     "speech.recognized": "SpeechRecognized",
     "speech.listener_changed": "Listener",
     "sensor.observer_changed": "SensorObserver",
@@ -215,6 +216,7 @@ class Core:
             settings.clock if callable(settings.clock) else time.monotonic
         )
         self.origin = self.clock()
+        self.life_history: list[dict[str, Any]] = []
         self.instance = identifier()
         self.generation = 0
         self.connection = "connecting"
@@ -328,6 +330,7 @@ class Core:
             self.vision_observers.connection_changed()
             self.camera_previews.connection_changed()
             self.samples.clear()
+            self.life_history.clear()
             self.sample_changed.set()
             self.emit(
                 "robot.connection_changed",
@@ -361,6 +364,8 @@ class Core:
                         error=BridgeError("connection_lost", "Native outcome is unconfirmed", 503),
                     )
 
+        elif kind == "speech.activity" and self.connection == "connected":
+            self.listeners.speech_activity(data)
         elif kind in {"recognition.state", "recognition.words"}:
             self.listeners.observation(kind, data)
         elif kind == "sonar.state":
@@ -391,6 +396,11 @@ class Core:
             for group, value in data["groups"].items():
                 if group not in GROUPS:
                     continue
+                if group == "sensors" and value is not None and "_speech_activity" in value:
+                    value = dict(value)
+                    activity = value.pop("_speech_activity")
+                    if activity:
+                        self.listeners.speech_activity(activity)
                 if group == "autonomy" and value is not None and "_catalog" in value:
                     value = dict(value)
                     catalog = value.pop("_catalog")
@@ -401,6 +411,16 @@ class Core:
                 start, end = data.get("windows", {}).get(
                     group, [data.get("started", self.clock()), data.get("finished", self.clock())]
                 )
+                if group == "autonomy":
+                    life = (value or {}).get("settings", {}).get("life_state")
+                    if not self.life_history or self.life_history[-1]["state"] != life:
+                        self.life_history.append(
+                            {
+                                "state": life,
+                                "sampled_bridge_time_ms": max(0, (start - self.origin) * 1000),
+                            }
+                        )
+                        del self.life_history[:-32]
                 self.samples[group] = {
                     "value": value,
                     "time": min(self.clock(), start),
@@ -531,6 +551,9 @@ class Core:
                     ),
                 },
                 "motion.stop": feature(available and bool(self.info.get("locomotion"))),
+                "speech.activity": feature(
+                    available and self.info.get("speech", {}).get("activity_events", False)
+                ),
                 "touch.changed": feature(available and self.info.get("touch_available", False)),
                 "motion.posture_changed": feature(
                     available and bool(self.info.get("motion_events", {}).get("posture_fields"))
@@ -2690,6 +2713,20 @@ class Core:
         thresholds = [
             Threshold({"id": identifier(), **rule}) for rule in body.get("thresholds", [])
         ]
+        temperature_ids = {
+            item["id"]
+            for item in self.info.get("sensor_catalog", [])
+            if item["unit"] == "degC" and item["source"]["status"] == "available"
+        }
+        for rule in thresholds:
+            sensor = rule.configuration["sensor"]
+            if sensor.endswith(".temperature") and sensor not in temperature_ids:
+                raise BridgeError(
+                    "unsupported",
+                    "Joint temperature sensor is unavailable",
+                    422,
+                    details={"sensor": sensor},
+                )
         if thresholds and THRESHOLD_EVENT not in events:
             events.append(THRESHOLD_EVENT)
         if THRESHOLD_EVENT in events and not thresholds:
@@ -2866,6 +2903,20 @@ class Core:
                 backend = await self.backend.diagnostics()
         except Exception:
             backend = {"status": "unavailable"}
+        sensors = self.state(["sensors"])["groups"]["sensors"]
+        hottest = None
+        if sensors["quality"] == "fresh":
+            for sensor, reading in sensors["value"].get("readings", {}).items():
+                joint = sensor.removeprefix("joint.").removesuffix(".temperature")
+                value = reading.get("value")
+                if (
+                    sensor == f"joint.{joint}.temperature"
+                    and reading.get("reason") is None
+                    and type(value) in (int, float)
+                    and math.isfinite(value)
+                    and (hottest is None or value > hottest["temperature_c"])
+                ):
+                    hottest = {"joint": joint, "temperature_c": value}
         quarantined = {
             resource: [oid]
             for resource, oid in self.resources.items()
@@ -2896,6 +2947,9 @@ class Core:
             "agent_instance_id": self.backend.instance,
             "connection": self.connection,
             "quarantined_resources": quarantined,
+            "speech_activity": self.listeners.native_activity,
+            "hottest_joint": hottest,
+            "life_observations": list(self.life_history),
             "configuration_owners": dict(self.configuration_owners),
             "quarantined_configurations": {
                 r: sid

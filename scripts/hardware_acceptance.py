@@ -47,6 +47,46 @@ def contact_check(sensor_id):
     return "state and two SSE subscribers: " + sensor_id
 
 
+def body_evidence(state):
+    groups = state["groups"]
+
+    def fresh(name):
+        group = groups[name]
+        return (group.get("value") or {}) if group["quality"] == "fresh" else {}
+
+    joints = fresh("joints")
+    angles = joints.get("measured", {})
+    legs = {}
+    for side in ("L", "R"):
+        knee = angles.get(side + "KneePitch")
+        hip = angles.get(side + "HipPitch")
+        if knee is None or hip is None:
+            continue
+        knee, hip = math.degrees(knee), math.degrees(hip)
+        if knee < 25 and hip > -20:
+            label = "standing"
+        elif knee > 100 and -55 <= hip <= -30:
+            label = "crouched"
+        elif 65 <= knee <= 95 and hip < -75:
+            label = "sitting"
+        else:
+            label = "between postures"
+        legs[side] = {"knee_deg": round(knee, 1), "hip_deg": round(hip, 1), "shape": label}
+    posture = None
+    if len(legs) == 2:
+        posture = legs["L"]["shape"] if legs["L"]["shape"] == legs["R"]["shape"] else "asymmetric"
+    stiffness = joints.get("stiffness", {})
+    return {
+        "native_posture": fresh("motion").get("posture"),
+        "awake": fresh("motion").get("awake"),
+        "leg_shape": posture,
+        "legs": legs,
+        "max_stiffness": max(stiffness.values(), default=None),
+        "life_state": fresh("autonomy").get("settings", {}).get("life_state"),
+        "group_quality": {name: group["quality"] for name, group in groups.items()},
+    }
+
+
 def p95_ms(values):
     return round(sorted(values)[math.ceil(0.95 * len(values)) - 1], 2) if values else None
 
@@ -231,7 +271,10 @@ class Evidence:
             "| --- | --- |",
         ]
         for check in summary["checks"]:
-            lines.append(f"| {check['name']} | {check['result'].upper()} |")
+            result = check["result"].upper()
+            if "detail" in check:
+                result += " (" + check["detail"] + ")"
+            lines.append(f"| {check['name']} | {result} |")
         if not (metadata.get("hand_foot_only") or metadata.get("sample_timing")):
             lines += ["", "## What you observed", ""]
             for item in summary["observations"]:
@@ -239,6 +282,22 @@ class Evidence:
                 lines.append(f"- {outcome}: {item['question']}")
             if len(summary["observations"]) < 4:
                 lines.append("- Remaining listening checks: NOT TESTED.")
+        if body := summary.get("body"):
+            life_history = ", ".join(
+                f"{row['sampled_bridge_time_ms']:.0f} {row['state'] or 'unavailable'}"
+                for row in body["life_observations"]
+            )
+            lines += [
+                "",
+                "## Observed body",
+                "",
+                f"Native posture: {body['native_posture']}. "
+                f"Leg shape: {body['leg_shape'] or 'unavailable'}. "
+                f"Awake: {body['awake']}. Maximum joint stiffness: {body['max_stiffness']}.",
+                f"Observed Life state: {body['life_state']}.",
+                "Life observations on this connection (bridge milliseconds): "
+                + (life_history or "none observed"),
+            ]
         if timing := summary.get("sample_timing"):
             lines += [
                 "",
@@ -315,12 +374,14 @@ class Evidence:
         self.mark(name, "passed")
         print("PASS (protocol): " + name, flush=True)
 
-    def mark(self, name, result):
+    def mark(self, name, result, *, detail=None):
         check = next((item for item in self.summary["checks"] if item["name"] == name), None)
         if check is None:
             check = {"name": name}
             self.summary["checks"].append(check)
         check["result"] = result
+        if detail is not None:
+            check["detail"] = detail
         self.save()
 
 
@@ -479,7 +540,17 @@ class Runner:
             "GET", "/api/state?include=sensors&wait_for_fresh_ms=1000", schema="State"
         )
         require(state["groups"]["sensors"]["quality"] == "fresh", "Touch state is not fresh")
-        await self.request("GET", "/api/robot/diagnostics")
+        body = await self.request(
+            "GET",
+            "/api/state?include=joints,motion,autonomy&wait_for_fresh_ms=1000",
+            schema="State",
+        )
+        diagnostics = await self.request("GET", "/api/robot/diagnostics")
+        self.evidence.summary["body"] = {
+            **body_evidence(body),
+            "life_observations": diagnostics.get("life_observations", []),
+            "hottest_joint": diagnostics.get("hottest_joint"),
+        }
         self.evidence.passed("discovery, readiness and fresh state")
         print(
             "Robot: {name}; model: {model}; NAOqi: {naoqi_version}".format(**self.robot), flush=True
@@ -578,11 +649,14 @@ class Runner:
             require(again["id"] == operation["id"], "Duplicate speech created another operation")
         return operation
 
-    async def subscription(self):
+    async def subscription(self, *, speech_activity=False):
+        events = ["touch.changed"]
+        if speech_activity:
+            events.append("speech.activity")
         return await self.request(
             "POST",
             "/api/events/subscriptions",
-            {"events": ["touch.changed"], "samples": [{"groups": ["sensors"], "rate_hz": 2}]},
+            {"events": events, "samples": [{"groups": ["sensors"], "rate_hz": 2}]},
             status=201,
             schema="Subscription",
             key=uuid.uuid4().hex,
@@ -787,6 +861,29 @@ class Runner:
         self.evidence.passed(TIMING_CHECK)
         self.evidence.summary.pop("active_check", None)
 
+    async def check_speech_edges(self, stream, label, *, active_before_stop=True):
+        check = "native speech activity: " + label
+        problems = []
+        if not active_before_stop:
+            problems.append("Speech was not observed active before " + label)
+        for expected in (True, False):
+            edge = "start" if expected else "end"
+            try:
+                event = await stream.event("speech.activity", timeout=3)
+            except TimeoutError:
+                problems.append("Missing native speech " + edge)
+                break
+            self.validate("SpeechActivity", event["data"])
+            if event["data"]["active"] is not expected:
+                problems.append("Expected native speech " + edge)
+                break
+        if problems:
+            detail = ". ".join(problems)
+            self.evidence.mark(check, "failed", detail=detail)
+            print(f"FAIL (observation): {check}. {detail}. Continuing.", flush=True)
+        else:
+            self.evidence.passed(check)
+
     async def exercise(self, capabilities, *, hand_foot=False):
         for name in ("speech.utterances", "touch.changed"):
             require(capabilities["features"][name]["status"] == "available", name + " unavailable")
@@ -796,15 +893,21 @@ class Runner:
             "Start with the robot and bridge idle. Press Enter to begin or q to quit."
         )
         await self.start_session()
-        first_sub, second_sub = await self.subscription(), await self.subscription()
+        activity = capabilities["features"].get("speech.activity", {}).get("status") == "available"
+        if not activity:
+            self.evidence.mark("native speech activity", "unavailable")
+        first_sub = await self.subscription(speech_activity=activity)
+        second_sub = await self.subscription()
         first = await self.open_stream(first_sub)
         second = await self.open_stream(second_sub)
-        for body, question in [
+        for label, body, question in [
             (
+                "default speech",
                 {"text": "NAO Bridge hardware check. This phrase should be spoken once."},
                 "Did you hear the phrase exactly once, clearly, with no spoken markup?",
             ),
             (
+                "configured speech",
                 {
                     "text": "This is the quieter and slower speech check.",
                     "volume": 0.25,
@@ -813,11 +916,15 @@ class Runner:
                 "Was this phrase quieter and slower, with no spoken markup?",
             ),
         ]:
+            first.discard_pending()
             await self.wait(await self.speak(body, duplicate=True), "succeeded")
+            if activity:
+                await self.check_speech_edges(first, label)
             await self.observe(question)
         self.evidence.passed("speech defaults, settings and duplicate-request identity")
         for action in ("cancel", "stop"):
             await self.ask(f"Enter to start the {action} check; listen for speech to stop early.")
+            first.discard_pending()
             operation = await self.speak(
                 {
                     "text": "This sentence repeats until the speech interruption check stops it. "
@@ -828,6 +935,9 @@ class Runner:
             current = await self.request("GET", "/api/operations/" + operation["id"])
             require(current["status"] == "running", "Speech was not running before interruption")
             await self.authority()
+            if activity:
+                diagnostics = await self.request("GET", "/api/robot/diagnostics")
+                before_stop = diagnostics["speech_activity"]
             started = time.monotonic()
             path = (
                 "/api/operations/" + operation["id"] + "/cancel"
@@ -842,13 +952,20 @@ class Runner:
                 action=action,
                 protocol_completion_ms=(time.monotonic() - started) * 1000,
             )
+            if activity:
+                await self.check_speech_edges(
+                    first, action, active_before_stop=bool(before_stop and before_stop["active"])
+                )
             await self.observe(
                 f"Did {action} physically stop speech early, without later resuming?"
             )
             self.evidence.passed(action + " protocol outcome")
+            first.discard_pending()
             await self.wait(
                 await self.speak({"text": "Speech is working after the interruption."}), "succeeded"
             )
+            if activity:
+                await self.check_speech_edges(first, "fresh speech after " + action)
         self.evidence.passed("fresh speech after cancellation and stop")
         for sensor in ("front", "middle", "rear"):
             await self.touch(
@@ -1076,7 +1193,8 @@ async def execute(args, *, ask=prompt):
                 await runner.cleanup()
                 if args.faults:
                     await runner.faults(container)
-            evidence.summary["automation"] = "passed"
+            failed_checks = any(check["result"] == "failed" for check in evidence.summary["checks"])
+            evidence.summary["automation"] = "failed" if failed_checks else "passed"
         except ObservationFailed as exc:
             evidence.summary.update(automation="incomplete", error=str(exc))
         except (Exception, asyncio.CancelledError) as exc:

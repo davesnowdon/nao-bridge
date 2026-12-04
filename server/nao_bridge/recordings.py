@@ -80,6 +80,10 @@ class Capture:
     first_frame_ms: float | None = None
     last_frame_ms: float | None = None
     last_sequence: int | None = None
+    received_camera_frames: int = 0
+    timestamped_camera_frames: int = 0
+    skipped_camera_sequences: int = 0
+    writer_overflows: int = 0
 
 
 class Recordings:
@@ -282,7 +286,11 @@ class Recordings:
             with item.lock:
                 if item.stopped:
                     continue
+                item.received_camera_frames += 1
+                if frame.get("source_time") is not None:
+                    item.timestamped_camera_frames += 1
                 if item.last_frame_ms is not None and item.last_sequence is not None:
+                    item.skipped_camera_sequences += max(0, sequence - item.last_sequence - 1)
                     missing = max(
                         0,
                         sequence - item.last_sequence - 1,
@@ -299,6 +307,7 @@ class Recordings:
                     len(item.queue) >= settings.recording_queue_count
                     or item.queued_bytes + len(jpeg) > settings.recording_queue_bytes
                 ):
+                    item.writer_overflows += 1
                     self.add_gap(item, "writer_overflow", moment, moment, 1)
                     continue
                 item.queue.append(jpeg)
@@ -339,6 +348,13 @@ class Recordings:
             item.queued_bytes += len(pcm)
             item.wake.set()
 
+    def cleanup_timeout(self, item: Capture) -> float:
+        timeout = self.core.settings.backend_timeout_seconds
+        if item.microphone_feed is not None and item.first_frame_ms is None:
+            # Cold setClientPreferences can still be in flight (agent timeout 3500 ms).
+            return timeout + 3.5
+        return timeout
+
     async def run_microphone(self, item: Capture, feed: MicrophoneFeed) -> None:
         operation_id, sid = item.public["operation_id"], item.public["session_id"]
         if feed.ending.is_set():
@@ -377,7 +393,7 @@ class Recordings:
             LOG.warning("Microphone acquisition failed", exc_info=True)
         finally:
             try:
-                async with asyncio.timeout(self.core.settings.backend_timeout_seconds):
+                async with asyncio.timeout(self.cleanup_timeout(item)):
                     if not native.done() and feed.generation == self.core.generation:
                         try:
                             await self.core.backend.stop(operation_id=operation_id, session_id=sid)
@@ -564,7 +580,7 @@ class Recordings:
         pending = [item for item in selected if not item.done.is_set()]
         if pending:
             try:
-                async with asyncio.timeout(self.core.settings.backend_timeout_seconds):
+                async with asyncio.timeout(max(self.cleanup_timeout(item) for item in pending)):
                     await asyncio.gather(*(item.done.wait() for item in pending))
             except TimeoutError:
                 pass
@@ -754,6 +770,10 @@ class Recordings:
                     "dropped_frames": item.dropped
                     + len(item.queue)
                     + int(error is not None and error.code == "recording_size_limit"),
+                    "received_frames": item.received_camera_frames,
+                    "timestamped_frames": item.timestamped_camera_frames,
+                    "skipped_feed_sequences": item.skipped_camera_sequences,
+                    "writer_overflow_frames": item.writer_overflows,
                     "first_acquired_frame_bridge_time_ms": item.first_frame_ms,
                     "last_acquired_frame_bridge_time_ms": item.last_frame_ms,
                     "gap": gap,

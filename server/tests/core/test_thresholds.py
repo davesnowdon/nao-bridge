@@ -211,6 +211,32 @@ async def test_invalid_rules_are_rejected_before_subscription_admission(rig, bod
         assert not core.subscriptions
 
 
+@pytest.mark.parametrize(
+    ("rule", "field", "constraint"),
+    [
+        ({**BATTERY, "enter": 150}, "enter", "maximum"),
+        ({**SONAR, "exit": 5}, "exit", "exclusiveMaximum"),
+        (
+            {**BATTERY, "sensor": "joint.HeadYaw.temperature", "direction": "up"},
+            "direction",
+            "enum",
+        ),
+        ({**BATTERY, "sensor": "joint..temperature"}, "sensor", "pattern"),
+    ],
+)
+async def test_invalid_threshold_identifies_field(rig, rule, field, constraint):
+    async with rig() as (client, _, _):
+        _, headers = await new_session(client)
+        response = await client.post(
+            "/api/events/subscriptions", headers=headers, json={"thresholds": [rule]}
+        )
+        assert response.status_code == 400
+        assert response.json()["error"]["details"] == {
+            "field": "thresholds/0/" + field,
+            "constraint": constraint,
+        }
+
+
 async def test_async_stream_delivers_crossing_and_sync_client_exposes_rule(socket_rig):
     now = [100.0]
     async with socket_rig(clock=lambda: now[0]) as (url, core, backend):
@@ -234,3 +260,47 @@ async def test_async_stream_delivers_crossing_and_sync_client_exposes_rule(socke
                 assert next(sub).type == "stream.ready"
 
         await asyncio.to_thread(check_sync)
+
+
+async def test_joint_temperature_crossings_and_fresh_diagnostics(rig):
+    sensor = "joint.HeadYaw.temperature"
+    rule = {"sensor": sensor, "direction": "above", "enter": 70, "exit": 60}
+    async with rig() as (client, core, backend):
+        await pause_samples(backend)
+        _, headers = await new_session(client)
+        response = await client.post(
+            "/api/events/subscriptions",
+            headers=headers,
+            json={"thresholds": [{**rule, "sensor": "joint.Absent.temperature"}]},
+        )
+        assert response.status_code == 422
+        _, _, buffer = await subscribe(client, core, headers, [rule])
+        now = [core.clock()]
+        core.clock = lambda: now[0]
+        for temp in [None, 30, 101, None, 69, 59]:
+            now[0] += 0.4
+            await core.backend_event(
+                "sample",
+                {
+                    "groups": {
+                        "sensors": {
+                            "readings": {
+                                sensor: {
+                                    "value": temp,
+                                    "reason": None if temp is not None else "unavailable",
+                                },
+                                "joint.HeadPitch.temperature": {"value": 20, "reason": None},
+                            }
+                        }
+                    }
+                },
+            )
+        assert [(e["active"], e["value"]) for e in crossings(buffer)] == [(True, 101), (False, 59)]
+        for item in crossings(buffer):
+            SensorThresholdChangedData.model_validate(item)
+        assert (await core.diagnostics())["hottest_joint"] == {
+            "joint": "HeadYaw",
+            "temperature_c": 59,
+        }
+        core.samples["sensors"]["time"] -= 5
+        assert (await core.diagnostics())["hottest_joint"] is None

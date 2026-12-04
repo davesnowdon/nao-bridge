@@ -57,13 +57,34 @@ async def test_preflight_refuses_simulation_without_mutations(socket_rig, tmp_pa
 
 
 @pytest.mark.parametrize(
-    ("answer", "hand_foot"), [("y", False), ("y", True), ("n", False), ("s", False)]
+    ("answer", "hand_foot", "missing_activity"),
+    [
+        ("y", False, False),
+        ("y", True, False),
+        ("n", False, False),
+        ("s", False, False),
+        ("y", False, True),
+    ],
 )
-async def test_guided_rehearsal_over_real_http_and_sse(socket_rig, tmp_path, answer, hand_foot):
+async def test_guided_rehearsal_over_real_http_and_sse(
+    socket_rig, tmp_path, answer, hand_foot, missing_activity
+):
     touches = []
     output = tmp_path / "run"
     try:
         async with socket_rig(lease_seconds=1.2) as (url, core, backend):
+            if missing_activity:
+                emit = backend.speech_activity
+
+                async def speech_activity(active):
+                    speech_count = len(backend.calls)
+                    if speech_count == 1 and not active:
+                        return  # The firmware omitted the first closing edge.
+                    await emit(active)
+                    if speech_count == 3 and active:
+                        await emit(False)  # The phrase still runs until cancelled.
+
+                backend.speech_activity = speech_activity
 
             async def touch(sensor, hold=0):
                 await asyncio.sleep(0.05)
@@ -95,13 +116,17 @@ async def test_guided_rehearsal_over_real_http_and_sse(socket_rig, tmp_path, ans
 
             result = await hardware.execute(options(url, output, hand_foot=hand_foot), ask=ask)
             await asyncio.gather(*touches)
-            assert result == {"y": 0, "n": 1, "s": 2}[answer]
+            assert result == (1 if missing_activity else {"y": 0, "n": 1, "s": 2}[answer])
             assert len(backend.calls) == (1 if answer == "n" else 6)
             assert not core.resources and not core.subscriptions and not core.streams
             assert all(s.public["status"] == "closed" for s in core.sessions.values())
             summary = json.loads((output / "summary.json").read_text())
             assert summary["hardware_acceptance"] == "rehearsal_not_hardware_evidence"
-            verdict = {"y": "PASS", "n": "FAIL", "s": "INCOMPLETE"}[answer]
+            verdict = (
+                "FAIL"
+                if missing_activity
+                else {"y": "PASS", "n": "FAIL", "s": "INCOMPLETE"}[answer]
+            )
             assert summary["result"] == "REHEARSAL " + verdict
             assert len(summary["observations"]) == (1 if answer == "n" else 4)
             if hand_foot:
@@ -117,6 +142,32 @@ async def test_guided_rehearsal_over_real_http_and_sse(socket_rig, tmp_path, ans
                 json.loads(line) for line in (output / "evidence.jsonl").read_text().splitlines()
             ]
             if answer != "n":
+                checks = {row["name"]: row["result"] for row in summary["checks"]}
+                for label in (
+                    "default speech",
+                    "configured speech",
+                    "cancel",
+                    "stop",
+                    "fresh speech after cancel",
+                    "fresh speech after stop",
+                ):
+                    expected = (
+                        "failed"
+                        if missing_activity and label in {"default speech", "cancel"}
+                        else "passed"
+                    )
+                    assert checks["native speech activity: " + label] == expected
+                if missing_activity:
+                    assert summary["automation"] == "failed"
+                    assert "Missing native speech end" in report
+                    assert "Speech was not observed active before cancel" in report
+                    for name in (
+                        "two independent touch subscribers: rear",
+                        "SSE reconnect explicitly reports reset",
+                        "session renewal during guided checks",
+                        "session cleanup",
+                    ):
+                        assert checks[name] == "passed"
                 assert any(e.get("method") == "PATCH" for e in events)
                 assert any(e.get("event", {}).get("type") == "stream.reset" for e in events)
     finally:
@@ -497,3 +548,30 @@ async def test_container_metadata_and_logs_are_automatic_but_optional(tmp_path, 
     calls.clear()
     _, container = await hardware.collect_metadata("http://remote:3000", "nao-bridge")
     assert container is None and not any(c[0] == "docker" for c in calls)
+
+
+def test_body_report_preserves_conflicting_native_and_measured_postures():
+    groups = {
+        name: {"quality": "fresh", "value": value}
+        for name, value in {
+            "motion": {"posture": "Stand", "awake": True},
+            "joints": {
+                "measured": {
+                    "LKneePitch": 2.1,
+                    "RKneePitch": 2.1,
+                    "LHipPitch": -0.7,
+                    "RHipPitch": -0.7,
+                },
+                "stiffness": {"LKneePitch": 0.0},
+            },
+            "autonomy": {"settings": {"life_state": "disabled"}},
+        }.items()
+    }
+    body = hardware.body_evidence({"groups": groups})
+    assert (body["native_posture"], body["leg_shape"], body["max_stiffness"]) == (
+        "Stand",
+        "crouched",
+        0,
+    )
+    groups["joints"]["quality"] = "stale"
+    assert hardware.body_evidence({"groups": groups})["leg_shape"] is None

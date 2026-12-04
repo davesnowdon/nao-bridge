@@ -143,6 +143,33 @@ def vision_observer_variant_addition(before, after):
     )
 
 
+def temperature_rule_addition(before, after):
+    if not isinstance(after, dict):
+        return False
+    if set(after) == {"anyOf"} and len(after["anyOf"]) == 2:
+        legacy, thermal = after["anyOf"]
+    elif set(after) == {"if", "then", "else"} and after["if"] == {
+        "properties": {"sensor": before.get("properties", {}).get("sensor")},
+        "required": ["sensor"],
+    }:
+        legacy, thermal = after["then"], after["else"]
+    else:
+        return False
+    if shape(legacy) != shape(before):
+        return False
+    # Only the opted-in, disjoint joint-temperature sensor family can select the new variant.
+    expected = copy.deepcopy(legacy)
+    expected.pop("allOf", None)
+    expected["properties"]["sensor"] = {
+        "type": "string",
+        "pattern": r"^joint\.[A-Za-z][A-Za-z0-9_]*\.temperature$",
+        "maxLength": 128,
+    }
+    if "threshold_id" in expected["properties"]:
+        expected["properties"].update(value={"type": "number"}, quality={"const": "measured"})
+    return shape(thermal) == shape(expected)
+
+
 def compare(previous, current, old_schemas, new_schemas):
     before = tuple(int(part) for part in previous["info"]["version"].split("."))
     after = tuple(int(part) for part in current["info"]["version"].split("."))
@@ -168,6 +195,10 @@ def compare(previous, current, old_schemas, new_schemas):
             or (
                 name in request_extensions
                 and optional_addition(definition, new_definition, extensible=False)
+            )
+            or (
+                name in {"ThresholdRule", "AcceptedThreshold", "SensorThresholdChanged"}
+                and temperature_rule_addition(definition, new_definition)
             )
             or (
                 name == "RecordingSource" and recording_variant_addition(definition, new_definition)
