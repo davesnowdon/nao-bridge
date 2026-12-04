@@ -420,13 +420,14 @@ class NativeDriver(object):
         applied_voice = None
         try:
             before = self.call(tts, "getVoice")
+            before_language = self.call(tts, "getLanguage")
             try:
                 if stopped.is_set():
                     return
                 if voice and voice != before:
                     changed = True
                     tts.setVoice(voice, _async=True).value()
-                elif not voice and language != self.call(tts, "getLanguage"):
+                elif not voice and language != before_language:
                     changed = True
                     tts.setLanguage(language, _async=True).value()
                 applied_voice = self.call(tts, "getVoice")
@@ -452,10 +453,13 @@ class NativeDriver(object):
             try:
                 if changed:
                     current = self.call(tts, "getVoice")
-                    if current != before and (applied_voice is None or current == applied_voice):
-                        tts.setVoice(before, _async=True).value()
-                        if self.call(tts, "getVoice") != before:
-                            raise RuntimeError("Original speech voice was not restored")
+                    current_language = self.call(tts, "getLanguage")
+                    if current != before or current_language != before_language:
+                        if applied_voice is None or current == applied_voice:
+                            tts.setVoice(before, _async=True).value()
+                        if (self.call(tts, "getVoice") != before
+                                or self.call(tts, "getLanguage") != before_language):
+                            raise RuntimeError("Original speech voice and language were not restored")
             finally:
                 with self.speech_dispatch_lock:
                     self.selecting_speech.discard(stopped)
@@ -552,10 +556,18 @@ class NativeDriver(object):
         payload = {"names": names, "angles": angles, "speed": 0.1}
         self.validate_joint_target(payload)
         motion.setAngles(names, angles, 0.1, _async=True).value(150)
-        commanded = motion.getAngles(names, False, _async=True).value(150)
-        if (len(commanded) != len(angles) or not all(isinstance(value, numbers.Real) and not isinstance(value, bool)
-                and abs(value - target) <= 0.01 for value, target in zip(commanded, angles))):
-            raise ValueError("Native hold targets were not confirmed")
+        deadline = monotonic() + 0.30
+        while True:
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise ValueError("Native hold targets were not confirmed")
+            commanded = motion.getAngles(names, False, _async=True).value(max(1, int(remaining * 1000)))
+            if (len(commanded) != len(angles) or not all(isinstance(v, numbers.Real) and not isinstance(v, bool)
+                    and v == v and abs(v) != float("inf") for v in commanded)):
+                raise ValueError("Invalid native hold readback")
+            if monotonic() <= deadline and all(abs(v - target) <= 0.01 for v, target in zip(commanded, angles)):
+                break
+            time.sleep(min(0.02, max(0, deadline - monotonic())))
         return {"required": True, "confirmed": True,
                 "mechanism": "fresh_measured_target", "speed": 0.1,
                 "acquisition_to_confirmation_ms": (monotonic() - start) * 1000}
@@ -703,6 +715,8 @@ class FixtureSpeech(object):
     def setVoice(self, voice):
         if voice not in self.getAvailableVoices():
             raise ValueError("Unknown voice")
+        if voice == "default" and self.voice != voice:
+            time.sleep(1.5)  # Model a restore that outlasts the priority stop acknowledgement.
         self.voice = voice
 
     def setLanguage(self, language):

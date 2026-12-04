@@ -19,9 +19,29 @@ MOVES = {
 
 
 async def step(nao: AsyncNao, key: int, stop: asyncio.Event) -> str:
-    if stop.is_set():
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 0.75
+    while not stop.is_set():
+        try:
+            op = await nao.motion.move(**MOVES[key], wait=False)
+            break
+        except BridgeError as error:
+            if (
+                error.status != 409
+                or error.code != "resource_busy"
+                or error.details.get("reason") != "native_locomotion_active"
+            ):
+                raise
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                return "busy"
+            try:
+                await asyncio.wait_for(stop.wait(), min(0.05, remaining))
+            except TimeoutError:
+                if loop.time() >= deadline:
+                    return "busy"
+    else:
         return "cancelled"
-    op = await nao.motion.move(**MOVES[key], wait=False)
     # A release can arrive before the server returns the operation ID.
     while op.status in {"accepted", "running", "cancelling"}:
         try:
@@ -82,13 +102,13 @@ async def drive(nao: AsyncNao) -> None:
                     and event.key in MOVES
                     and focused
                     and held is None
-                    and active is None
+                    and (active is None or stop.is_set())
                 ):
                     held = event.key
             if active is not None and active.done():
                 outcome = active.result()
                 active = None
-                if outcome == "cancelled":
+                if outcome in {"cancelled", "busy"} and not stop.is_set():
                     held = None
                 message = f"Last step {outcome}"
             if held is not None and active is None and not closing:

@@ -12,7 +12,7 @@ from nao_bridge_client import AsyncNao, Nao  # noqa: E402
 SPEECH = "/api/speech/utterances"
 
 
-async def test_same_generation_speech_discovery_preserves_session_and_samples(rig):
+async def test_same_generation_speech_discovery_preserves_session_and_samples(rig, monkeypatch):
     async with rig() as (client, core, _):
         discovery = core.info
         await core.backend_event("connection", {**discovery, "speech": {"available": False}})
@@ -24,7 +24,13 @@ async def test_same_generation_speech_discovery_preserves_session_and_samples(ri
         assert (
             await client.post(SPEECH, headers=headers, json={"text": "Hello"})
         ).status_code == 422
-        await core.backend_event("connection", discovery)
+        events = []
+        with monkeypatch.context() as patch:
+            patch.setattr(core, "emit", lambda kind, data: events.append((kind, data)))
+            await core.backend_event("connection", discovery)
+            await core.backend_event("connection", dict(discovery))
+        assert [kind for kind, _ in events] == ["robot.capabilities_changed"]
+        assert events[0][1]["features"]["speech.utterances"]["status"] == "available"
         assert core.generation == generation and core.samples["motion"]
         assert (await client.get("/api/speech/options")).json()["support"]["status"] == "available"
         reply = await client.post(SPEECH, headers=headers, json={"text": "Hello"})
@@ -146,3 +152,41 @@ async def test_speech_options_are_typed_and_do_not_require_a_session(socket_rig)
                 assert result.data.kind == "speech.utterance"
 
         await asyncio.to_thread(sync_options)
+
+
+async def test_timed_out_speech_restore_keeps_ownership_until_native_reply(rig, monkeypatch):
+    async with rig() as (client, core, backend):
+        _, headers = await new_session(client)
+        started, restored = asyncio.Event(), asyncio.Event()
+
+        async def speak(operation_id, session_id, payload):
+            started.set()
+            await restored.wait()
+            return {"cancelled": True, "stop_confirmed": True, "backend": "naoqi"}
+
+        async def stop(operation_id):
+            return {
+                "confirmed_ids": [],
+                "unresolved_ids": [operation_id],
+                "settling_speech_ids": [operation_id],
+            }
+
+        with monkeypatch.context() as patch:
+            patch.setattr(backend, "speak", speak)
+            patch.setattr(backend, "stop", stop)
+            patch.setattr("nao_bridge.core.SPEECH_RESTORE_TIMEOUT_SECONDS", 0.01)
+            response = await client.post(
+                SPEECH, headers=headers, json={"text": "Hello", "voice": "fixture-japanese"}
+            )
+            oid = response.json()["id"]
+            async with asyncio.timeout(1):
+                await started.wait()
+            await client.post(f"/api/operations/{oid}/cancel", headers=headers, json={})
+            assert (await wait_operation(client, oid, headers))["status"] == "unknown"
+            blocked = await client.post(SPEECH, headers=headers, json={"text": "Too soon"})
+            assert blocked.status_code == 409
+            restored.set()
+            await core.operations[oid].task
+            assert (await wait_operation(client, oid, headers))["status"] == "cancelled"
+        fresh = await client.post(SPEECH, headers=headers, json={"text": "Ready"})
+        assert (await wait_operation(client, fresh.json()["id"], headers))["status"] == "succeeded"

@@ -27,6 +27,9 @@ Each step uses `motion.move(wait=False)`. The app starts the next step only
 after the previous operation succeeds and while the key remains down. This
 gives walking a stepped rhythm. Releasing the key requests cancellation of
 the app's own operation, including when its ID is still on the way back.
+If the next key is already down when cancellation finishes, the app waits up
+to 0.75 seconds for the bridge to observe idle locomotion. Releasing the key
+abandons that step. If the window shows ‘Last step busy’, press the key again.
 Physical stopping takes time. A lost connection or uncertain outcome ends
 the drive. Check the robot before starting a new session.
 

@@ -613,14 +613,19 @@ without creating a session. Use an installed voice name from `voices` for one
 utterance, for example `nao.speech.say(text, voice=voice_name)`. A voice
 selects its own language. If you supply both fields they must agree. For
 animated speech you can also select a language alone. The agent restores
-the previous voice after a temporary change, including on cancellation.
+the previous voice after a temporary change and checks both voice and language.
+Cancellation keeps the utterance’s resources until restoration is confirmed.
+If confirmation takes longer than eight seconds after the native stop, the
+bridge reports an unknown outcome. A later confirmed completion can resolve it.
 
 While the robot is disconnected, `POST /speech/utterances` returns HTTP 503.
 If it is connected but speech is unavailable, the route returns HTTP 422.
 Neither response queues an utterance. For a startup greeting, poll
 `GET /speech/options` until `support.status` is `available`, then submit
 the utterance once. The [Python example](../README.md#use-the-python-client)
-shows a bounded wait.
+shows a bounded wait. Clients with an event subscription can also read the
+options again on `robot.capabilities_changed`. Speech discovery can emit this
+event while the connection generation stays the same.
 
 `POST /speech/utterances` defaults to plain speech, volume `0.5`, rate `1.0`,
 and the discovered language and voice. Volume ranges from 0 to 1. Rate ranges

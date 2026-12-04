@@ -45,6 +45,10 @@ COMMANDS = dict(PRODUCERS, trajectory=valid_trajectory, motion_action=valid_moti
 GUARDED_MOTION = ("walk", "animated_speech", "behavior", "gesture")
 
 
+def needs_stop_ack(record):
+    return record.get("motion_kind") in GUARDED_MOTION or record.get("speech_selection")
+
+
 def valid_stop(request):
     payload = request.get("payload")
     if not isinstance(payload, dict):
@@ -247,7 +251,6 @@ class Agent(object):
                 elif record.get("motion_kind") == "animated_speech":
                     payload = request["payload"]
                     self.driver.prepare_animated_speech(payload)
-                    record["speech_selection"] = "voice" in payload or "language" in payload
                 elif record.get("motion_kind") == "behavior":
                     adapter = self.driver.behaviors
                     if adapter is None:
@@ -265,6 +268,10 @@ class Agent(object):
                         record.update(status="rejected", finished=monotonic())
                         self.reply(replies, request, "rejected", code="session_invalid", message=problem)
                         continue
+                    if request["action"] == "speak":
+                        payload = request["payload"]
+                        record["speech_selection"] = ("voice" in payload or
+                                                      payload.get("animated") and "language" in payload)
                     record["phase"] = "dispatch_started"
                     if record.get("motion_kind") == "behavior":
                         future = record["behavior"].dispatch(record["behavior_name"])
@@ -279,8 +286,8 @@ class Agent(object):
                 if record.get("motion_kind") == "behavior":
                     if not record["behavior"].inactive(record["behavior_name"]):
                         raise RuntimeError("Native behavior is still running")
-                if record.get("motion_kind") in GUARDED_MOTION:
-                    self.finish_guarded_motion(request, replies, record, native_result)
+                if needs_stop_ack(record):
+                    self.finish_guarded_command(request, replies, record, native_result)
                     continue
                 with self.lock:
                     result = {"cancelled": record.get("stop_requested", False), "backend": "naoqi"}
@@ -293,8 +300,8 @@ class Agent(object):
                     record.update(status="completed", result=result, finished=monotonic())
                 self.reply(replies, request, result=result)
             except Exception as error:
-                if record.get("motion_kind") in GUARDED_MOTION and record["phase"] != "queued":
-                    self.finish_guarded_motion(request, replies, record, None, failed=True, error=error)
+                if needs_stop_ack(record) and record["phase"] != "queued":
+                    self.finish_guarded_command(request, replies, record, None, failed=True, error=error)
                 elif future is not None and future.isCanceled() and request["action"] != "light_transition":
                     # qi reports confirmed cancellation by raising from value().
                     result = {"cancelled": True, "backend": "naoqi"}
@@ -309,7 +316,7 @@ class Agent(object):
                     record.update(status="unknown", finished=monotonic())
                     self.reply(replies, request, "unknown", message="Native completion unconfirmed")
 
-    def finish_guarded_motion(self, request, replies, record, native_result, failed=False, error=None):
+    def finish_guarded_command(self, request, replies, record, native_result, failed=False, error=None):
         kind = record.get("motion_kind")
         with self.lock:
             stop_done = record.get("native_stop_done")
@@ -327,14 +334,23 @@ class Agent(object):
                     return
                 record.update(status="unknown", finished=monotonic())
         if stop_done is not None:
-            stop_done.wait(1.8)
+            stop_done.wait(4 if record.get("speech_selection") else 1.8)
+            if record.get("speech_selection") and record.get("speech_stop_acknowledged") and not failed:
+                result = {"backend": "naoqi", "cancelled": True, "stop_confirmed": True}
+                if kind == "animated_speech":
+                    result["animated"] = True
+                with self.lock:
+                    record.update(status="completed", result=result, finished=monotonic())
+                self.reply(replies, request, result=result)
+                return
             if record.get("native_stop_confirmed"):
                 self.reply(replies, request, result=record["result"])
                 return
         with self.lock:
             if record["status"] != "completed":
                 record.update(status="unknown", finished=monotonic())
-        message = {"animated_speech": "Animated speech outcome unconfirmed",
+        message = {None: "Speech outcome unconfirmed",
+                   "animated_speech": "Animated speech outcome unconfirmed",
                    "gesture": "Gesture outcome unconfirmed",
                    "behavior": "Installed behavior outcome unconfirmed"}.get(kind, "Walking outcome unconfirmed")
         if kind == "behavior" and error is not None:
@@ -586,7 +602,7 @@ class Agent(object):
                         and record["status"] not in ("completed", "rejected")]
             for _, record in selected:
                 record["stop_requested"] = True
-                if record.get("motion_kind") in GUARDED_MOTION and record["phase"] != "queued":
+                if needs_stop_ack(record) and record["phase"] != "queued":
                     record.setdefault("native_stop_done", threading.Event()).clear()
         active = [record for _, record in selected if record["phase"] != "queued"]
         walks = [record for record in active if record.get("motion_kind") == "walk"]
@@ -654,6 +670,7 @@ class Agent(object):
             except Exception:
                 joint_stop_confirmed = False
                 logging.warning("Native motion stop did not confirm", exc_info=True)
+        settling_speech = []
         confirmed, unresolved = already_ended, missing
         if controls:
             controls.start_holds(control_ids)
@@ -675,6 +692,18 @@ class Agent(object):
             if record["phase"] == "queued":
                 confirmed.append(key)
                 continue
+            if record.get("speech_selection"):
+                # The command worker owns the voice restore. Keep the priority lane
+                # free while it finishes, without releasing the utterance's resources.
+                acknowledged = speech_stopped and (record.get("motion_kind") != "animated_speech"
+                                                   or walk_stopped and joint_stop_confirmed)
+                with self.lock:
+                    record["speech_stop_acknowledged"] = acknowledged
+                    record["native_stop_done"].set()
+                if acknowledged:
+                    settling_speech.append(key)
+                unresolved.append(key)
+                continue
             future = record.get("future")
             if record.get("motion_kind") in GUARDED_MOTION:
                 animated = record["motion_kind"] == "animated_speech"
@@ -694,8 +723,6 @@ class Agent(object):
                     except Exception:
                         pass
                 stopped = stop_acknowledged and future is not None and future.isFinished()
-                if animated and stopped and record.get("speech_selection") and future.hasError():
-                    stopped = False
                 if behavior and stopped:
                     try:
                         stopped = record["behavior"].inactive(record["behavior_name"])
@@ -739,6 +766,8 @@ class Agent(object):
             elif not value["released"] or oid == key or key in requested_ids:
                 unresolved.append(key)
         result = {"confirmed_ids": confirmed, "unresolved_ids": unresolved}
+        if settling_speech:
+            result["settling_speech_ids"] = settling_speech
         if scope:
             result.update(locomotion_confirmed=walk_stopped and not any(
                 key in unresolved and record.get("motion_kind") == "walk" for key, record in selected)

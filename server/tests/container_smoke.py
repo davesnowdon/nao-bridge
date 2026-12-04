@@ -196,7 +196,7 @@ try:
         time.sleep(0.01)
     assert speech.calls == calls + 1 and speech.getVoice() == 'fixture-japanese'
     driver.stop()
-    blocked.value(2000)
+    blocked.value(4000)
     assert speech.getVoice() == 'default'
     freeze_selection[0] = True
     calls = speech.calls
@@ -204,7 +204,7 @@ try:
     assert selecting.wait(1)
     driver.stop()
     resume_selection.set()
-    pending.value(2000)
+    pending.value(4000)
     assert speech.calls == calls and speech.getVoice() == 'default'
     driver.speak(base).value(3000)
     assert speech.last_selection == ('default', 'English')
@@ -1191,6 +1191,36 @@ try:
         interrupted = probe.wait(animation)
         assert interrupted["status"] == "cancelled", interrupted
         assert interrupted["result"]["animated"] and interrupted["result"]["stop_confirmed"]
+        for selection in (
+            {"voice": "fixture-japanese"},
+            {"animated": True, "language": "Japanese"},
+        ):
+            for stop_all in (False, True):
+                speech = probe.request(
+                    "POST",
+                    "/api/speech/utterances",
+                    {"text": "[fixture:block]", **selection},
+                    status=202,
+                )
+                path = "/api/operations/" + speech["id"]
+                until(
+                    lambda path=path: probe.request("GET", path)["status"] == "running", timeout=2
+                )
+                time.sleep(0.15)
+                if stop_all:
+                    stop = probe.request("POST", "/api/robot/stop", {}, status=202)
+                    stopped = probe.wait(stop)
+                    assert stopped["status"] == "succeeded", stopped
+                else:
+                    probe.request("POST", path + "/cancel", {}, status=202)
+                interrupted = probe.wait(speech)
+                assert (
+                    interrupted["status"] == "cancelled" and interrupted["result"]["stop_confirmed"]
+                ), interrupted
+                fresh = probe.request(
+                    "POST", "/api/speech/utterances", {"text": "Ready"}, status=202
+                )
+                assert probe.wait(fresh)["status"] == "succeeded"
     finally:
         cleanup = probe.request("POST", "/api/sessions/" + probe.session + "/close", {}, status=202)
         assert probe.wait(cleanup)["status"] == "succeeded"

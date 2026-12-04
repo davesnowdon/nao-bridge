@@ -731,7 +731,12 @@ class FakeBackend:
         self, operation_id: str, session_id: str, payload: dict[str, Any]
     ) -> dict[str, Any]:
         if self.motion_state["locomotion_active"]:
-            raise BridgeError("resource_busy", "Native locomotion already active", 409)
+            raise BridgeError(
+                "resource_busy",
+                "Native locomotion already active",
+                409,
+                {"reason": "native_locomotion_active"},
+            )
         odometry = self.motion_state["odometry"]
         self.motion_state["locomotion_active"] = True
         try:
