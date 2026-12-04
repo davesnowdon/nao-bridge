@@ -900,9 +900,20 @@ def test_sample_readers_keep_connection_adapters_when_driver_reconnects(agent_mo
             unavailable[group]()
 
 
+@pytest.mark.parametrize(
+    ("native_name", "native_family", "expected_name", "expected_family"),
+    [
+        ("Stand", "Standing", "Stand", "Standing"),
+        (RuntimeError("pose unavailable"), "Standing", None, "Standing"),
+        ("Stand", RuntimeError("family unavailable"), "Stand", None),
+        ("Unknown", "Unknown", None, None),
+        ("Stand", "unrecognised", "Stand", None),
+        ("Stand", "x" * 129, "Stand", None),
+    ],
+)
 @pytest.mark.parametrize("position_error", [None, RuntimeError("pose unavailable")])
 def test_native_motion_sampler_starts_reads_together_and_preserves_partial_state(
-    agent_module, position_error
+    agent_module, position_error, native_name, native_family, expected_name, expected_family
 ):
     import locomotion
     import motion
@@ -918,7 +929,7 @@ def test_native_motion_sampler_starts_reads_together_and_preserves_partial_state
             sent.append(name)
 
             def wait(timeout):
-                assert len(sent) == 5, sent
+                assert len(sent) == 6, sent
                 assert 0 < timeout <= 1000
                 waits.append(name)
                 if isinstance(result, Exception):
@@ -936,7 +947,11 @@ def test_native_motion_sampler_starts_reads_together_and_preserves_partial_state
         getRobotVelocity=proxy_method("velocity", [0.0, 0.0, 0.0]),
     )
     posture = object.__new__(motion.PostureObservation)
-    posture.posture = types.SimpleNamespace(getPosture=proxy_method("posture", "Stand"))
+    posture.posture = types.SimpleNamespace(
+        getPosture=proxy_method("posture", native_name),
+        getPostureFamily=proxy_method("family", native_family),
+    )
+    posture.families = ["Standing", "Sitting", "Unknown", "x" * 129]
     posture.names = ["Stand"]
     motion_observer = object.__new__(motion.MotionObservation)
     motion_observer.motion = motion_proxy
@@ -948,9 +963,10 @@ def test_native_motion_sampler_starts_reads_together_and_preserves_partial_state
     motion_observer.call = posture.call = unexpected_serial_read
     driver.motion, driver.posture, driver.odometry = motion_observer, posture, odometry
     sample = driver.sample_readers()["motion"]()
-    assert set(waits) == {"awake", "moving", "pose", "velocity", "posture"}
+    assert set(waits) == {"awake", "moving", "pose", "velocity", "posture", "family"}
     assert sample["awake"] is True and sample["locomotion_active"] is False
-    assert sample["posture"] == "Stand"
+    assert sample["posture"] == expected_name
+    assert sample["posture_family"] == expected_family
     assert sample["odometry"]["velocity"] == {"x": 0, "y": 0, "yaw": 0}
     assert (sample["odometry"]["pose"] is None) == (position_error is not None)
 

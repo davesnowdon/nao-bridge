@@ -85,7 +85,11 @@ is inferred from them. Axis conventions and readings on both firmware generation
 still require hardware acceptance. Managed sonar is described below.
 
 `motion.posture_changed` carries `posture` or `family` (at least one nonempty
-string). Each native event reports its own field, not an atomic pair.
+string). Each event carries the native name for the field that changed.
+During a transition NAOqi can send `"Unknown"`. The event also passes through
+names outside the discovered catalogue. To decide whether the robot is standing
+after an event, read a fresh motion snapshot. Its `posture_family` is null
+when the bridge cannot confirm the family.
 `motion.fall_changed` carries `phase: "falling"` or `"fallen"`, indicating native
 fall-manager start or completion. These are observations, not a persistent fallen
 boolean or proof of recovery. No event is synthesised for an absent source.
@@ -107,7 +111,17 @@ are implemented; physical motion and stop behaviour still need robot acceptance.
 `GET /state?include=joints,motion` returns `groups.joints.value.measured`,
 `.commanded`, and `.stiffness`, each keyed by joint name. The named value schemas
 are `JointStateValue` and `MotionStateValue`; `motion` contains `awake`,
-`locomotion_active`, and `posture` (null when unrecognised). The Python methods are
+`locomotion_active`, `posture` and `posture_family`. To check whether NAO is
+standing, read `GET /state?include=motion&wait_for_fresh_ms=1000`. Check that
+`groups.motion.quality` is `fresh`, then compare
+`groups.motion.value.posture_family` with `"Standing"`. A different recognised
+family such as `"Sitting"` means the robot reported another position. A null or
+absent family, or a stale sample, leaves the answer unknown.
+
+The bridge reads the exact pose and its family independently from NAOqi. Either
+can be null while the other is known. For example, NAO can report `"Standing"`
+without recognising a named pose. Read this snapshot at startup and after an
+event stream reset. The Python methods are
 `nao.motion.joints()`, `.postures()`, and `.state(require_fresh=True)`; discovery
 methods return typed catalogues with `items` and availability. These groups also work
 in sampling subscriptions. All readers share the same producer. Freshness counts

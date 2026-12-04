@@ -115,6 +115,11 @@ class PostureObservation(object):
         self.call = call
         self.posture = session.service("ALRobotPosture", _async=True).value(1000)
         self.names = call(self.posture, "getPostureList")
+        try:
+            self.families = call(self.posture, "getPostureFamilyList")
+        except Exception:
+            # Some services expose named postures without family discovery.
+            self.families = []
 
     def sample(self, read=None):
         name = (read or self.call)(self.posture, "getPosture")
@@ -288,6 +293,13 @@ class FixturePosture(object):
 
     def getPostureList(self):
         return ["StandInit", "Sit", "Crouch"]
+
+    def getPostureFamilyList(self):
+        return ["Standing", "Sitting", "Crouching"]
+
+    def getPostureFamily(self):
+        with self.motion.lock:
+            return {"StandInit": "Standing", "Sit": "Sitting", "Crouch": "Crouching"}[self.motion.posture]
 
     def getPosture(self):
         with self.motion.lock:

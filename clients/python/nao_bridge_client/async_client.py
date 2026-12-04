@@ -25,6 +25,7 @@ from .errors import (
     OperationTimeout,
     OperationUnknown,
     PendingRequest,
+    PostureFamilyUnavailable,
     ProtocolError,
     SessionLost,
     StaleState,
@@ -37,6 +38,7 @@ from .models import (
     CameraPreviewData,
     CamerasData,
     Capabilities,
+    CurrentPosture,
     ErrorDetail,
     Event,
     GestureCatalog,
@@ -873,6 +875,64 @@ class AsyncMotion:
         return await self._submit(
             "stiffness_changes", body, wait=wait, timeout=timeout, idempotency_key=idempotency_key
         )
+
+    async def stand(
+        self,
+        *,
+        speed: float | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+        idempotency_key: str | None = None,
+    ) -> AsyncOperation:
+        """Request the StandInit posture."""
+        return await self.posture(
+            "StandInit", speed=speed, wait=wait, timeout=timeout, idempotency_key=idempotency_key
+        )
+
+    async def sit(
+        self,
+        *,
+        speed: float | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+        idempotency_key: str | None = None,
+    ) -> AsyncOperation:
+        """Request the Sit posture."""
+        return await self.posture(
+            "Sit", speed=speed, wait=wait, timeout=timeout, idempotency_key=idempotency_key
+        )
+
+    async def crouch(
+        self,
+        *,
+        speed: float | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+        idempotency_key: str | None = None,
+    ) -> AsyncOperation:
+        """Request the Crouch posture."""
+        return await self.posture(
+            "Crouch", speed=speed, wait=wait, timeout=timeout, idempotency_key=idempotency_key
+        )
+
+    async def current_posture(
+        self, *, max_age_ms: int = 250, wait_for_fresh_ms: int = 1000
+    ) -> CurrentPosture:
+        state = await self._nao.robot.state(
+            include=["motion"],
+            max_age_ms=max_age_ms,
+            wait_for_fresh_ms=wait_for_fresh_ms,
+            require_fresh=True,
+        )
+        return decode(CurrentPosture, state.groups["motion"].value)
+
+    async def is_standing(self, *, max_age_ms: int = 250, wait_for_fresh_ms: int = 1000) -> bool:
+        posture = await self.current_posture(
+            max_age_ms=max_age_ms, wait_for_fresh_ms=wait_for_fresh_ms
+        )
+        if posture.family is None:
+            raise PostureFamilyUnavailable()
+        return posture.family == "Standing"
 
     async def posture(
         self,

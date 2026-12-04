@@ -802,7 +802,10 @@ class Probe:
             child["finished_at"] for child in parallel_children
         )
         motion = self.request("GET", "/api/state?include=motion&wait_for_fresh_ms=1000")
-        assert motion["groups"]["motion"]["value"]["awake"] is False
+        value = motion["groups"]["motion"]["value"]
+        self.validate("MotionStateValue", value)
+        assert value["awake"] is False
+        assert (value["posture"], value["posture_family"]) == ("Crouch", "Crouching")
         for route, body in (
             ("wake", {}),
             ("posture_changes", {"name": "StandInit"}),

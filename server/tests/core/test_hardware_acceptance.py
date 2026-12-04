@@ -554,7 +554,7 @@ def test_body_report_preserves_conflicting_native_and_measured_postures():
     groups = {
         name: {"quality": "fresh", "value": value}
         for name, value in {
-            "motion": {"posture": "Stand", "awake": True},
+            "motion": {"posture": "Stand", "posture_family": "Standing", "awake": True},
             "joints": {
                 "measured": {
                     "LKneePitch": 2.1,
@@ -573,5 +573,8 @@ def test_body_report_preserves_conflicting_native_and_measured_postures():
         "crouched",
         0,
     )
+    assert body["posture_family"] == "Standing"
+    groups["motion"]["quality"] = "stale"
+    assert hardware.body_evidence({"groups": groups})["posture_family"] is None
     groups["joints"]["quality"] = "stale"
     assert hardware.body_evidence({"groups": groups})["leg_shape"] is None

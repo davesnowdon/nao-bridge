@@ -17,6 +17,7 @@ from .models import (
     CameraPreviewData,
     CamerasData,
     Capabilities,
+    CurrentPosture,
     Event,
     GestureCatalog,
     JointCatalog,
@@ -339,6 +340,76 @@ class Motion:
                     idempotency_key=idempotency_key,
                 )
             ),
+        )
+
+    def stand(
+        self,
+        *,
+        speed: float | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+        idempotency_key: str | None = None,
+    ) -> Operation:
+        """Request the StandInit posture."""
+        return Operation(
+            self._nao,
+            self._nao._run(
+                self._nao._async.motion.stand(
+                    speed=speed, wait=wait, timeout=timeout, idempotency_key=idempotency_key
+                )
+            ),
+        )
+
+    def sit(
+        self,
+        *,
+        speed: float | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+        idempotency_key: str | None = None,
+    ) -> Operation:
+        """Request the Sit posture."""
+        return Operation(
+            self._nao,
+            self._nao._run(
+                self._nao._async.motion.sit(
+                    speed=speed, wait=wait, timeout=timeout, idempotency_key=idempotency_key
+                )
+            ),
+        )
+
+    def crouch(
+        self,
+        *,
+        speed: float | None = None,
+        wait: bool = True,
+        timeout: float | None = None,
+        idempotency_key: str | None = None,
+    ) -> Operation:
+        """Request the Crouch posture."""
+        return Operation(
+            self._nao,
+            self._nao._run(
+                self._nao._async.motion.crouch(
+                    speed=speed, wait=wait, timeout=timeout, idempotency_key=idempotency_key
+                )
+            ),
+        )
+
+    def current_posture(
+        self, *, max_age_ms: int = 250, wait_for_fresh_ms: int = 1000
+    ) -> CurrentPosture:
+        return self._nao._run(
+            self._nao._async.motion.current_posture(
+                max_age_ms=max_age_ms, wait_for_fresh_ms=wait_for_fresh_ms
+            )
+        )
+
+    def is_standing(self, *, max_age_ms: int = 250, wait_for_fresh_ms: int = 1000) -> bool:
+        return self._nao._run(
+            self._nao._async.motion.is_standing(
+                max_age_ms=max_age_ms, wait_for_fresh_ms=wait_for_fresh_ms
+            )
         )
 
     def posture(

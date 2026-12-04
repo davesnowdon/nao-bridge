@@ -11,7 +11,9 @@ from nao_bridge_client import (  # noqa: E402
     Nao,
     OperationCancelled,
     OperationTimeout,
+    PostureFamilyUnavailable,
     SessionLost,
+    StaleState,
 )
 
 
@@ -260,8 +262,6 @@ async def test_sensor_discovery_reports_missing_readings_and_disconnection(rig):
 async def test_joint_observations_share_sampler_and_conservative_freshness(socket_rig):
     import time
 
-    from nao_bridge_client import StaleState
-
     async with socket_rig() as (url, core, backend), AsyncNao(url) as nao:
         catalog = await nao.motion.joints()
         assert catalog.availability.status == "available"
@@ -302,6 +302,37 @@ async def test_joint_observations_share_sampler_and_conservative_freshness(socke
         assert failed.value is None and failed.quality == "unavailable"
         assert failed.reason == "native_sample_unavailable"
         assert core.connection == "connected"
+
+
+async def test_posture_reads_use_fresh_family_independently_of_pose(socket_rig):
+    import time
+
+    async with socket_rig() as (url, core, backend), AsyncNao(url) as nao:
+        backend.samples_task.cancel()
+        await asyncio.gather(backend.samples_task, return_exceptions=True)
+
+        async def publish(value, age=0):
+            now = time.monotonic()
+            await core.backend_event(
+                "sample", {"groups": {"motion": value}, "started": now - age, "finished": now}
+            )
+
+        await publish({**backend.motion_state, "posture": None})
+        posture = await nao.motion.current_posture()
+        assert posture.name is None and posture.family == "Standing"
+        assert await nao.motion.is_standing()
+        for family_field in ({"posture_family": None}, {}):
+            # Older bridges can report the exact pose without the family field.
+            await publish(
+                {"awake": True, "locomotion_active": False, "posture": "StandInit", **family_field}
+            )
+            assert (await nao.motion.current_posture()).name == "StandInit"
+            with pytest.raises(PostureFamilyUnavailable):
+                await nao.motion.is_standing()
+        await publish(backend.motion_state, age=2)
+        with pytest.raises(StaleState):
+            await nao.motion.is_standing(wait_for_fresh_ms=0)
+        assert nao.session_id is None
 
 
 async def test_async_motion_helpers_are_absolute_and_play_portable_files(socket_rig):
@@ -357,7 +388,13 @@ async def test_async_motion_configuration_waits_for_state_and_releases_only_owne
                 "awake"
             ] is False
             assert (await nao.motion.wake()).status == "succeeded"
-            assert (await nao.motion.posture("StandInit")).status == "succeeded"
+            handle = await nao.motion.stand(wait=False, speed=0.3, idempotency_key="stand-once")
+            assert (await handle.wait(timeout=2)).status == "succeeded"
+            assert await nao.motion.is_standing()
+            assert (await nao.motion.sit()).status == "succeeded"
+            assert (await nao.motion.current_posture()).family == "Sitting"
+            assert (await nao.motion.crouch()).status == "succeeded"
+            assert not await nao.motion.is_standing()
             assert (
                 await nao.motion.set_stiffness({"Head": 0.8}, duration=0.1)
             ).status == "succeeded"
@@ -375,7 +412,12 @@ async def test_sync_motion_configuration_uses_the_same_routes(socket_rig):
             with Nao(url) as nao:
                 assert nao.motion.set_stiffness({"LArm": 0.25}, duration=0.2).status == "succeeded"
                 assert nao.motion.wake().status == "succeeded"
-                assert nao.motion.posture("Sit", speed=0.3).status == "succeeded"
+                assert nao.motion.crouch().status == "succeeded"
+                assert nao.motion.current_posture().name == "Crouch"
+                assert nao.motion.stand().status == "succeeded"
+                assert nao.motion.is_standing()
+                assert nao.motion.sit(speed=0.3).status == "succeeded"
+                assert not nao.motion.is_standing()
                 assert nao.motion.rest().status == "succeeded"
 
         await asyncio.to_thread(work)

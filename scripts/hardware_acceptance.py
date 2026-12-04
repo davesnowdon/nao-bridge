@@ -78,6 +78,7 @@ def body_evidence(state):
     stiffness = joints.get("stiffness", {})
     return {
         "native_posture": fresh("motion").get("posture"),
+        "posture_family": fresh("motion").get("posture_family"),
         "awake": fresh("motion").get("awake"),
         "leg_shape": posture,
         "legs": legs,
@@ -291,7 +292,8 @@ class Evidence:
                 "",
                 "## Observed body",
                 "",
-                f"Native posture: {body['native_posture']}. "
+                f"Native posture: {body['native_posture'] or 'unavailable'}. "
+                f"Posture family: {body['posture_family'] or 'unavailable'}. "
                 f"Leg shape: {body['leg_shape'] or 'unavailable'}. "
                 f"Awake: {body['awake']}. Maximum joint stiffness: {body['max_stiffness']}.",
                 f"Observed Life state: {body['life_state']}.",

@@ -48,6 +48,11 @@ class StaleState(BridgeError):
         super().__init__("stale_state", "Fresh state is unavailable", details={"groups": groups})
 
 
+class PostureFamilyUnavailable(BridgeError):
+    def __init__(self):
+        super().__init__("posture_family_unavailable", "The current posture family is unavailable")
+
+
 class SensorObserverTimeout(TimeoutError):
     def __init__(self, observer_id: str):
         self.observer_id = observer_id

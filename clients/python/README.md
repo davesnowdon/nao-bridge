@@ -49,6 +49,10 @@ asyncio.run(main())
 | `listener.wait_configured()`, `.wait_ready()`, `.refresh()` | Distinguish applied configuration from observed listening |
 | `robot.stop(wait=True)` | Priority, robot-wide stop with a report of confirmed and unresolved work |
 | `motion.joints()`, `.postures()`, `.state(...)` | Joint limits/chains/coupling and shared measured/commanded state |
+| `motion.current_posture()`, `.is_standing()` | Read the observed pose and family or check for a standing family |
+| `motion.stand()`, `.sit()`, `.crouch()` | Request `StandInit`, `Sit` or `Crouch` |
+| `motion.gestures()`, `.gesture(name)` | Discover and run bridge gestures such as a wave |
+| `behaviors.list()`, `.run(name)` | Discover installed behaviours and run a chosen one when execution is available |
 | `motion.wake()`, `.rest()`, `.set_stiffness(...)`, `.posture(...)` | Explicit preparation with session ownership |
 | `motion.move_joints(...)`, `.head(...)`, `.hand(...)`, `.play(...)` | Finite absolute targets and portable trajectories; optional same-session replacement |
 | `motion.move(x=..., y=..., yaw=...)`, `.odometry()` | Finite robot-relative walking and typed, timestamped planar observations |
@@ -72,6 +76,59 @@ subscriptions use `async with await nao.events.subscribe(...)` and `async for`.
 Sync subscriptions use `with nao.events.subscribe(...)` and ordinary iteration.
 Joint-control factories return context managers directly: use `with` or `async with`
 without awaiting the factory.
+
+## Posture, speech and animations
+
+To check whether NAO is standing, read the posture family. The robot can
+recognise the family even when its joints match no named pose. Both posture
+readers use the shared motion snapshot and work without a session.
+
+```python
+from nao_bridge_client import Nao, PostureFamilyUnavailable, StaleState
+
+with Nao() as nao:
+    try:
+        if nao.motion.is_standing():
+            print("NAO is standing")
+        else:
+            print("NAO reports another posture family")
+    except (StaleState, PostureFamilyUnavailable):
+        print("Standing could not be confirmed")
+```
+
+Use `pose = nao.motion.current_posture()` to inspect `pose.name` and
+`pose.family` from one fresh sample. Either can be `None`. Both readers
+accept `max_age_ms` (default 250) and `wait_for_fresh_ms` (default 1000).
+
+On an awake robot with stiff joints, the following requests a standing pose,
+speaks and waves. Each call waits for its operation by default.
+
+```python
+with Nao() as nao:
+    nao.motion.stand(speed=0.4)
+    nao.speech.say("Hello!")
+    nao.motion.gesture("wave")
+```
+
+Use `sit()` or `crouch()` for the other common poses. All three shortcuts
+accept the same options as `motion.posture(name)`, including `wait=False`
+to get an operation handle for cancellation. Use `motion.postures().items`
+to discover other named poses.
+
+Some animations come as installed behaviours. Select an exact name from
+`behaviors.list()`. Follow `next_cursor` for more names. For example, the
+fake backend includes `fixture/greet`. A physical robot has its own catalogue
+and can report that execution is unavailable.
+
+```python
+with Nao() as nao:
+    page = nao.behaviors.list()
+    print([item.name for item in page.items])
+    if page.support.status == "available" and any(
+        item.name == "fixture/greet" for item in page.items
+    ):
+        nao.behaviors.run("fixture/greet")
+```
 
 ## Sensor readings
 
