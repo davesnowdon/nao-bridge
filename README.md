@@ -158,8 +158,8 @@ entry points for three common v1 tasks.
   plays trajectories; and downloads sample and media recordings.
 - [Wanderer](examples/wanderer/README.md) reacts to live observations, takes
   bounded steps and saves photos alongside pose metadata.
-- [Keyboard drive](examples/keyboard/README.md) repeats bounded steps while you
-  hold a key and requests a stop on release. For continuous velocity, the agent
+- [Keyboard drive](examples/keyboard/README.md) uses continuous velocity while you
+  hold a key and requests a stop on release. The agent
   requests a stop when client updates expire. If the agent or its connection to
   the robot is lost, physical stopping is unverified.
 - [Presentation](examples/presentation/README.md) validates and runs a sequence
