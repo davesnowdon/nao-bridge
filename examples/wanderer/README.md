@@ -40,7 +40,11 @@ change the robot's posture. Wake and posture preparation remain operator actions
 | `quit` | Stop the drive and close the session |
 
 Each drive step waits for its Operation to settle. Repeating steps require a
-new, fresh idle pose before choosing the next move. A near obstacle, bumper
+new, fresh idle pose before choosing the next move. To start a step, both
+motion and sensor observations must be fresh at the bridge and less than
+350 ms old at the app. During that step the app allows up to 550 ms for the
+older of the two observations, including time in the bridge queue and time
+since receipt. This allows for uneven sample delivery. A near obstacle, bumper
 press, detected face, lost observation or lost event continuity disarms the
 drive. The app requests cancellation of the accepted move and shows whether
 the bridge confirmed it. If acceptance, connection or stop is uncertain,

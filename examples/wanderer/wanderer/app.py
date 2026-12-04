@@ -1,6 +1,5 @@
 import asyncio
 import json
-import time
 from collections.abc import Callable
 from contextlib import AsyncExitStack
 from dataclasses import asdict
@@ -23,7 +22,15 @@ from nao_bridge_client import (
 )
 from nao_bridge_client.models import AutonomyProfile
 
-from .observations import BUMPER_IDS, STALE_OBSERVATIONS, STEPS, LocalMap, Observation, choose_step
+from .observations import (
+    BUMPER_IDS,
+    STALE_OBSERVATIONS,
+    START_MAX_AGE_MS,
+    STEPS,
+    LocalMap,
+    Observation,
+    choose_step,
+)
 
 
 class Wanderer:
@@ -196,7 +203,7 @@ class Wanderer:
             self.stop("Odometry origin changed")
             self.report("Map and path reset for the new odometry origin.")
         self.observation = observation
-        if reason := observation.blocked():
+        if reason := observation.blocked(during_move=self.drive is not None):
             self.stop(reason)
         self.state_changed.set()
 
@@ -210,10 +217,14 @@ class Wanderer:
             readiness = "Stop outcome unknown"
         return f"{self.drive_status}. {readiness or 'Ready for an explicit drive command'}."
 
-    def blocked(self) -> str | None:
+    def blocked(self, *, during_move: bool = False) -> str | None:
         if self.pressed_bumpers:
             return "Foot bumper pressed"
-        return self.observation.blocked() if self.observation else "Awaiting fresh observations"
+        return (
+            self.observation.blocked(during_move=during_move)
+            if self.observation
+            else "Awaiting fresh observations"
+        )
 
     def start(self, direction: str, *, repeat: bool = False) -> None:
         if direction != "auto" and direction not in STEPS:
@@ -248,7 +259,8 @@ class Wanderer:
             or not self.ready
             or sample is None
             or sample.moving is not False
-            or time.monotonic() >= sample.fresh_until
+            or sample.group_quality[0] != "fresh"
+            or not sample.within_age_limit(START_MAX_AGE_MS)
         ):
             raise ValueError("Wait for fresh idle locomotion before acknowledging")
         self.uncertain = False
@@ -309,7 +321,7 @@ class Wanderer:
         waiting = asyncio.create_task(operation.wait(timeout=8, observe=False))
         try:
             while not waiting.done():
-                reason = self.blocked()
+                reason = self.blocked(during_move=True)
                 if reason:
                     self.stop(reason)
                 if self.halt.is_set():
