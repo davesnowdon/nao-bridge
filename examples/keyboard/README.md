@@ -29,3 +29,8 @@ gives walking a stepped rhythm. Releasing the key requests cancellation of
 the app's own operation, including when its ID is still on the way back.
 Physical stopping takes time. A lost connection or uncertain outcome ends
 the drive. Check the robot before starting a new session.
+
+If the client disappears, it cannot submit the next step. The current step may
+still finish. With [continuous velocity](../../docs/http-api.md#velocity-control),
+the running agent requests a stop when client updates expire. If the agent stops
+running or loses its connection to NAO, it may be unable to deliver that stop.

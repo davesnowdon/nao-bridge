@@ -352,7 +352,7 @@ Content-Type: application/json
 The target is robot-relative. `x` is forward and `y` is left in m/s. `yaw` is
 counterclockwise in rad/s. Supply a full target on each update. A missing axis
 defaults to zero. The initial fixture bounds are a planar speed norm of
-0.10 m/s and a yaw rate magnitude of 0.40 rad/s. A live session and fresh,
+0.10 m/s and a yaw rate magnitude of 0.40 rad/s. A live session and fresh
 observations of an awake, idle robot with stiff leg joints are required to start.
 
 Sequence zero creates one `motion.velocity_control` Operation that reserves
@@ -614,6 +614,13 @@ utterance, for example `nao.speech.say(text, voice=voice_name)`. A voice
 selects its own language. If you supply both fields they must agree. For
 animated speech you can also select a language alone. The agent restores
 the previous voice after a temporary change, including on cancellation.
+
+While the robot is disconnected, `POST /speech/utterances` returns HTTP 503.
+If it is connected but speech is unavailable, the route returns HTTP 422.
+Neither response queues an utterance. For a startup greeting, poll
+`GET /speech/options` until `support.status` is `available`, then submit
+the utterance once. The [Python example](../README.md#use-the-python-client)
+shows a bounded wait.
 
 `POST /speech/utterances` defaults to plain speech, volume `0.5`, rate `1.0`,
 and the discovered language and voice. Volume ranges from 0 to 1. Rate ranges
