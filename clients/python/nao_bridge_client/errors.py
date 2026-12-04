@@ -50,7 +50,7 @@ class StaleState(BridgeError):
 
 class PostureFamilyUnavailable(BridgeError):
     def __init__(self):
-        super().__init__("posture_family_unavailable", "NAO could not classify its posture family")
+        super().__init__("posture_family_unavailable", "The current posture family is unavailable")
 
 
 class SensorObserverTimeout(TimeoutError):

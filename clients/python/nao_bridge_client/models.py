@@ -249,7 +249,9 @@ class JointCatalog(WireModel):
 
 class CurrentPosture(WireModel):
     name: str | None = Field(validation_alias="posture")
-    family: str | None = Field(default=None, validation_alias="posture_family")
+    family: str | None = Field(
+        default=None, validation_alias="posture_family", min_length=1, max_length=128
+    )
 
 
 class PosturesData(WireModel):

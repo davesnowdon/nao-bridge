@@ -27,9 +27,9 @@ unavailable metadata is noted without blocking the tests.
 
 ### Checking posture during boot
 
-Use `--inspect` for a read-only report. Compare the native posture name with
-the shape inferred from both measured legs, awake state and maximum measured
-stiffness. Missing or stale groups cannot establish a pose. The JSON summary
+Use `--inspect` for a read-only report. The report shows the native posture name and family alongside the shape
+inferred from both measured legs, awake state and maximum measured stiffness.
+Compare these readings with the posture you see. Missing or stale groups cannot establish a pose. The JSON summary
 includes knee and hip angles, group quality and the hottest measured joint.
 Repeat the inspection after boot to see Life transitions since the bridge
 connected. These readings describe the robot at sample time.
@@ -169,6 +169,12 @@ coalesced frames. For sensors, joints and motion, it counts each fresh
 acquisition timestamp once and reports the observed rate, sample age and
 longest gap between fresh acquisitions. It also reports the longest gap between
 SSE sends and receipts, plus queue delay measured on the bridge's clock.
+
+To check the cost of reading posture family on NAOqi 2.1 and 2.8, compare
+each robot's motion sample rate, age and longest gap with its own contract
+1.26.0 baseline. Use the same sampling command, network and robot activity
+for both runs. Without a comparable baseline the report gives the current
+cadence only.
 
 For a stationary comparison with the same sampled groups as Wanderer, run
 `--sample-timing --with-sonar`. The script starts a managed sonar observer,

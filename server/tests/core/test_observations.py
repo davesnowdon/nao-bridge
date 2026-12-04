@@ -224,9 +224,11 @@ def test_native_sources_are_normalized_without_recovery_inference(observations, 
     for value in (False, None, 2, "true"):
         memory.callbacks[falling](value)
     assert len(seen) == 4
+    memory.callbacks["PostureFamilyChanged"]("Unknown")
+    assert seen[-1] == ("motion.posture_changed", {"family": "Unknown"})
     events.close()
     memory.callbacks[falling](True)
-    assert len(seen) == 4
+    assert len(seen) == 5
     assert set(memory.disconnected) == set(memory.names)
 
 

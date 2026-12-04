@@ -1843,7 +1843,8 @@
             "string",
             "null"
           ],
-          "minLength": 1
+          "minLength": 1,
+          "maxLength": 128
         },
         "odometry": {
           "$ref": "#/$defs/Odometry"

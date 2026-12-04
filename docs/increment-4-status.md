@@ -447,6 +447,16 @@ and measured leg posture. Speech interruption events and cold microphone
 setup still need verification on NAOqi 2.1 and 2.8. See the
 [hardware acceptance guide](hardware-acceptance.md).
 
+## Contract 1.27.0
+
+The shared motion snapshot includes the observed posture family. Both Python
+clients can read it with `current_posture()` or check it with `is_standing()`.
+The posture shortcuts `stand()`, `sit()` and `crouch()` target `StandInit`,
+`Sit` and `Crouch`. The hardware report records the family beside the measured
+leg shape. Family readings and their effect on motion sampling cadence still
+need verification on NAOqi 2.1 and 2.8. See the
+[hardware acceptance guide](hardware-acceptance.md#measure-shared-sampling).
+
 ## Stop checks before enabling gated hardware
 
 - Head tracking needs an in-flight priority-stop check. The native worker

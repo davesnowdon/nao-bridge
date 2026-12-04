@@ -85,7 +85,11 @@ is inferred from them. Axis conventions and readings on both firmware generation
 still require hardware acceptance. Managed sonar is described below.
 
 `motion.posture_changed` carries `posture` or `family` (at least one nonempty
-string). Each native event reports its own field, not an atomic pair.
+string). Each event carries the native name for the field that changed.
+During a transition NAOqi can send `"Unknown"`. The event also passes through
+names outside the discovered catalogue. To decide whether the robot is standing
+after an event, read a fresh motion snapshot. Its `posture_family` is null
+when the bridge cannot confirm the family.
 `motion.fall_changed` carries `phase: "falling"` or `"fallen"`, indicating native
 fall-manager start or completion. These are observations, not a persistent fallen
 boolean or proof of recovery. No event is synthesised for an absent source.

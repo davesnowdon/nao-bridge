@@ -11,7 +11,7 @@ import qi
 from motion import MotionObservation, PostureObservation, FixtureMotion, FixturePosture, valid_trajectory, valid_motion_action
 from wire import monotonic
 from autonomy import Autonomy, FixtureAutonomy
-from observations import BATTERY_KEY, SpeechActivity, MotionEvents, PassiveSensors, passive_definitions, battery_value
+from observations import string_type, BATTERY_KEY, SpeechActivity, MotionEvents, PassiveSensors, passive_definitions, battery_value
 from locomotion import Locomotion, Odometry, LocomotionError
 from recognition import Recognition, FixtureRecognition
 from sonar import Sonar, FixtureSonar, KEYS as SONAR_KEYS
@@ -275,7 +275,8 @@ class NativeDriver(object):
             if posture and posture.families:
                 try:
                     family = read(posture.posture, "getPostureFamily")
-                    if family and family != "Unknown" and family in posture.families:
+                    if (isinstance(family, string_type) and 0 < len(family) <= 128
+                            and family != "Unknown" and family in posture.families):
                         value["posture_family"] = family
                 except Exception:
                     pass

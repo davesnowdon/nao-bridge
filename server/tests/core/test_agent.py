@@ -908,6 +908,7 @@ def test_sample_readers_keep_connection_adapters_when_driver_reconnects(agent_mo
         ("Stand", RuntimeError("family unavailable"), "Stand", None),
         ("Unknown", "Unknown", None, None),
         ("Stand", "unrecognised", "Stand", None),
+        ("Stand", "x" * 129, "Stand", None),
     ],
 )
 @pytest.mark.parametrize("position_error", [None, RuntimeError("pose unavailable")])
@@ -950,7 +951,7 @@ def test_native_motion_sampler_starts_reads_together_and_preserves_partial_state
         getPosture=proxy_method("posture", native_name),
         getPostureFamily=proxy_method("family", native_family),
     )
-    posture.families = ["Standing", "Sitting", "Unknown"]
+    posture.families = ["Standing", "Sitting", "Unknown", "x" * 129]
     posture.names = ["Stand"]
     motion_observer = object.__new__(motion.MotionObservation)
     motion_observer.motion = motion_proxy
