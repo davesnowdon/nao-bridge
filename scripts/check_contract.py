@@ -144,9 +144,17 @@ def vision_observer_variant_addition(before, after):
 
 
 def temperature_rule_addition(before, after):
-    if not isinstance(after, dict) or set(after) != {"anyOf"} or len(after["anyOf"]) != 2:
+    if not isinstance(after, dict):
         return False
-    legacy, thermal = after["anyOf"]
+    if set(after) == {"anyOf"} and len(after["anyOf"]) == 2:
+        legacy, thermal = after["anyOf"]
+    elif set(after) == {"if", "then", "else"} and after["if"] == {
+        "properties": {"sensor": before.get("properties", {}).get("sensor")},
+        "required": ["sensor"],
+    }:
+        legacy, thermal = after["then"], after["else"]
+    else:
+        return False
     if shape(legacy) != shape(before):
         return False
     # Only the opted-in, disjoint joint-temperature sensor family can select the new variant.

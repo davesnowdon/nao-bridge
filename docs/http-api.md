@@ -746,7 +746,9 @@ Subscribe to `speech.activity` to observe native TTS. Check the entry in
 start. `external_or_unknown` includes system announcements. Completion and
 interruption both close the interval. NAOqi supplies no speaker text here.
 Listeners with `pause_during_output` enabled suppress vocabulary matches
-during an observed interval. Set it to false to keep listening.
+during an observed interval. A listener paused by external or unidentified
+speech reports `reason: "native_speech"`. Set `pause_during_output` to false
+to keep listening.
 
 ## Session, command, outcome and cancellation
 
@@ -916,9 +918,14 @@ sample rate. A rule does not activate sonar. Start an owned
 [sonar observer](#managed-sonar) when measurements are needed.
 The initial state sample includes sensors. The first usable sample establishes
 the baseline without an event. It starts inactive unless the reading meets the
-enter condition. Missing or stale readings, a new sonar producer, a stream gap
-or a sampling gap beyond two sample intervals (at least 250 ms) reset the
-baseline. Inspect fresh sensor state at startup and after gaps. Threshold events
+enter condition. Joint temperature rules retain their last known state across
+missing, stale or delayed readings on the same stream. The next fresh reading
+can report a change with its own sample time. A crossing that reverses entirely
+between observations cannot be detected. Battery and sonar rules clear their
+baseline after an invalid reading or a sampling gap beyond two sample intervals
+(at least 250 ms). A new sonar producer also resets its baseline. Reattaching
+a stream establishes a new baseline for every rule. Inspect fresh sensor
+state at startup and after reattachment. Threshold events
 do not replace the robot's native safeguards.
 
 ## Priority stop and explicit recovery

@@ -211,6 +211,32 @@ async def test_invalid_rules_are_rejected_before_subscription_admission(rig, bod
         assert not core.subscriptions
 
 
+@pytest.mark.parametrize(
+    ("rule", "field", "constraint"),
+    [
+        ({**BATTERY, "enter": 150}, "enter", "maximum"),
+        ({**SONAR, "exit": 5}, "exit", "exclusiveMaximum"),
+        (
+            {**BATTERY, "sensor": "joint.HeadYaw.temperature", "direction": "up"},
+            "direction",
+            "enum",
+        ),
+        ({**BATTERY, "sensor": "joint..temperature"}, "sensor", "pattern"),
+    ],
+)
+async def test_invalid_threshold_identifies_field(rig, rule, field, constraint):
+    async with rig() as (client, _, _):
+        _, headers = await new_session(client)
+        response = await client.post(
+            "/api/events/subscriptions", headers=headers, json={"thresholds": [rule]}
+        )
+        assert response.status_code == 400
+        assert response.json()["error"]["details"] == {
+            "field": "thresholds/0/" + field,
+            "constraint": constraint,
+        }
+
+
 async def test_async_stream_delivers_crossing_and_sync_client_exposes_rule(socket_rig):
     now = [100.0]
     async with socket_rig(clock=lambda: now[0]) as (url, core, backend):
@@ -249,7 +275,10 @@ async def test_joint_temperature_crossings_and_fresh_diagnostics(rig):
         )
         assert response.status_code == 422
         _, _, buffer = await subscribe(client, core, headers, [rule])
-        for temp in [None, 30, 101, 69, 59]:
+        now = [core.clock()]
+        core.clock = lambda: now[0]
+        for temp in [None, 30, 101, None, 69, 59]:
+            now[0] += 0.4
             await core.backend_event(
                 "sample",
                 {

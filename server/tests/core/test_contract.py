@@ -258,9 +258,9 @@ def test_guard_only_accepts_disjoint_temperature_threshold_variants():
     api, new_api, old, new = bundles()
     name = "ThresholdRule"
     thermal = copy.deepcopy(SCHEMAS["$defs"][name])
-    old["$defs"][name] = copy.deepcopy(thermal["anyOf"][0])
+    old["$defs"][name] = copy.deepcopy(thermal["then"])
     new["$defs"][name] = thermal
     compare(api, new_api, old, new)
-    thermal["anyOf"][1]["properties"]["sensor"] = {"type": "string"}
+    thermal["else"]["properties"]["sensor"] = {"type": "string"}
     with pytest.raises(ValueError, match="major bump"):
         compare(api, new_api, old, new)

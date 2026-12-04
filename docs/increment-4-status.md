@@ -438,6 +438,15 @@ landmark and people observation separately before attributing residual growth to
 their subscriber lookups. These measurements cover the local SDK fixture. Physical
 stop time, media timing and measured hold remain hardware checks.
 
+## Contract 1.26.0
+
+Native speech activity can pause vocabulary listeners during system announcements.
+Joint temperature rules report observed crossings and diagnostics identify the
+hottest joint in a fresh sample. The hardware runner records Life transitions
+and measured leg posture. Speech interruption events and cold microphone
+setup still need verification on NAOqi 2.1 and 2.8. See the
+[hardware acceptance guide](hardware-acceptance.md).
+
 ## Stop checks before enabling gated hardware
 
 - Head tracking needs an in-flight priority-stop check. The native worker

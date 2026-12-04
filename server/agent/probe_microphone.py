@@ -46,9 +46,13 @@ def main():
     args = parser.parse_args()
     session = qi.Session()
     try:
-        if args.listen:
-            session.listen(args.listen)
-        session.connect(args.endpoint, _async=True).value(3000)
+        try:
+            if args.listen:
+                session.listen(args.listen)
+            session.connect(args.endpoint, _async=True).value(3000)
+        except Exception as error:
+            print(json.dumps({"runs": [], "error": str(error), "stage": "connection"}, sort_keys=True))
+            return 1
         device = AudioDevice(session, monotonic)
         first = probe(device)
         runs = [first]

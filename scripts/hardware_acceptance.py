@@ -280,18 +280,20 @@ class Evidence:
             if len(summary["observations"]) < 4:
                 lines.append("- Remaining listening checks: NOT TESTED.")
         if body := summary.get("body"):
+            life_history = ", ".join(
+                f"{row['sampled_bridge_time_ms']:.0f} {row['state'] or 'unavailable'}"
+                for row in body["life_observations"]
+            )
             lines += [
                 "",
                 "## Observed body",
                 "",
-                f"Native posture: {body['native_posture']}. Leg shape: {body['leg_shape']}. "
+                f"Native posture: {body['native_posture']}. "
+                f"Leg shape: {body['leg_shape'] or 'unavailable'}. "
                 f"Awake: {body['awake']}. Maximum joint stiffness: {body['max_stiffness']}.",
                 f"Observed Life state: {body['life_state']}.",
                 "Life observations on this connection (bridge milliseconds): "
-                + ", ".join(
-                    f"{row['sampled_bridge_time_ms']:.0f} {row['state'] or 'unavailable'}"
-                    for row in body["life_observations"]
-                ),
+                + (life_history or "none observed"),
             ]
         if timing := summary.get("sample_timing"):
             lines += [
@@ -642,11 +644,14 @@ class Runner:
             require(again["id"] == operation["id"], "Duplicate speech created another operation")
         return operation
 
-    async def subscription(self):
+    async def subscription(self, *, speech_activity=False):
+        events = ["touch.changed"]
+        if speech_activity:
+            events.append("speech.activity")
         return await self.request(
             "POST",
             "/api/events/subscriptions",
-            {"events": ["touch.changed"], "samples": [{"groups": ["sensors"], "rate_hz": 2}]},
+            {"events": events, "samples": [{"groups": ["sensors"], "rate_hz": 2}]},
             status=201,
             schema="Subscription",
             key=uuid.uuid4().hex,
@@ -851,6 +856,19 @@ class Runner:
         self.evidence.passed(TIMING_CHECK)
         self.evidence.summary.pop("active_check", None)
 
+    async def check_speech_edges(self, stream, label):
+        for expected in (True, False):
+            edge = "start" if expected else "end"
+            try:
+                event = await stream.event("speech.activity", timeout=3)
+            except TimeoutError as exc:
+                raise RuntimeError(f"Missing native speech {edge} for {label}") from exc
+            self.validate("SpeechActivity", event["data"])
+            require(
+                event["data"]["active"] is expected, f"Expected native speech {edge} for {label}"
+            )
+        self.evidence.passed("native speech activity: " + label)
+
     async def exercise(self, capabilities, *, hand_foot=False):
         for name in ("speech.utterances", "touch.changed"):
             require(capabilities["features"][name]["status"] == "available", name + " unavailable")
@@ -860,15 +878,21 @@ class Runner:
             "Start with the robot and bridge idle. Press Enter to begin or q to quit."
         )
         await self.start_session()
-        first_sub, second_sub = await self.subscription(), await self.subscription()
+        activity = capabilities["features"].get("speech.activity", {}).get("status") == "available"
+        if not activity:
+            self.evidence.mark("native speech activity", "unavailable")
+        first_sub = await self.subscription(speech_activity=activity)
+        second_sub = await self.subscription()
         first = await self.open_stream(first_sub)
         second = await self.open_stream(second_sub)
-        for body, question in [
+        for label, body, question in [
             (
+                "default speech",
                 {"text": "NAO Bridge hardware check. This phrase should be spoken once."},
                 "Did you hear the phrase exactly once, clearly, with no spoken markup?",
             ),
             (
+                "configured speech",
                 {
                     "text": "This is the quieter and slower speech check.",
                     "volume": 0.25,
@@ -877,11 +901,15 @@ class Runner:
                 "Was this phrase quieter and slower, with no spoken markup?",
             ),
         ]:
+            first.discard_pending()
             await self.wait(await self.speak(body, duplicate=True), "succeeded")
+            if activity:
+                await self.check_speech_edges(first, label)
             await self.observe(question)
         self.evidence.passed("speech defaults, settings and duplicate-request identity")
         for action in ("cancel", "stop"):
             await self.ask(f"Enter to start the {action} check; listen for speech to stop early.")
+            first.discard_pending()
             operation = await self.speak(
                 {
                     "text": "This sentence repeats until the speech interruption check stops it. "
@@ -892,6 +920,9 @@ class Runner:
             current = await self.request("GET", "/api/operations/" + operation["id"])
             require(current["status"] == "running", "Speech was not running before interruption")
             await self.authority()
+            if activity:
+                diagnostics = await self.request("GET", "/api/robot/diagnostics")
+                before_stop = diagnostics["speech_activity"]
             started = time.monotonic()
             path = (
                 "/api/operations/" + operation["id"] + "/cancel"
@@ -906,13 +937,22 @@ class Runner:
                 action=action,
                 protocol_completion_ms=(time.monotonic() - started) * 1000,
             )
+            if activity:
+                require(
+                    before_stop and before_stop["active"],
+                    f"Speech was not observed active before {action}",
+                )
+                await self.check_speech_edges(first, action)
             await self.observe(
                 f"Did {action} physically stop speech early, without later resuming?"
             )
             self.evidence.passed(action + " protocol outcome")
+            first.discard_pending()
             await self.wait(
                 await self.speak({"text": "Speech is working after the interruption."}), "succeeded"
             )
+            if activity:
+                await self.check_speech_edges(first, "fresh speech after " + action)
         self.evidence.passed("fresh speech after cancellation and stop")
         for sensor in ("front", "middle", "rear"):
             await self.touch(

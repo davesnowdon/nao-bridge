@@ -9,7 +9,9 @@ uv run --project server python scripts/hardware_acceptance.py http://127.0.0.1:3
 The script checks the connection first, then asks you to press Enter to start
 speech testing. It runs the API checks, asks whether the speech sounded right and
 stopped, and tells you which head sensor to touch. Allow about five minutes. Start
-with an idle robot and bridge. The priority-stop test can interrupt work owned by
+with an idle robot and bridge. When `speech.activity` is available the run
+checks for an observed start and end on each utterance and verifies speech
+is still active before cancellation and priority stop. The priority-stop test can interrupt work owned by
 other sessions.
 
 You do not need to fill in a checklist, copy IDs or collect logs. The script creates
@@ -54,7 +56,9 @@ times and check for callback service lookup errors separately. On NAOqi 2.1
 the working on-robot reference uses a broker-registered sound extractor.
 Run the remote probe separately on that firmware to establish whether the
 container can receive callbacks through its qi service. The public microphone
-capability stays gated pending hardware evidence.
+capability stays gated pending hardware evidence. Before enabling public capture,
+also stop a recording during cold preferences setup and verify another
+recording can start on the same connection.
 
 ## If the bridge is not running yet
 

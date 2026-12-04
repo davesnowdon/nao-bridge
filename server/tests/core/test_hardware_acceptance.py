@@ -117,6 +117,16 @@ async def test_guided_rehearsal_over_real_http_and_sse(socket_rig, tmp_path, ans
                 json.loads(line) for line in (output / "evidence.jsonl").read_text().splitlines()
             ]
             if answer != "n":
+                checks = {row["name"]: row["result"] for row in summary["checks"]}
+                for label in (
+                    "default speech",
+                    "configured speech",
+                    "cancel",
+                    "stop",
+                    "fresh speech after cancel",
+                    "fresh speech after stop",
+                ):
+                    assert checks["native speech activity: " + label] == "passed"
                 assert any(e.get("method") == "PATCH" for e in events)
                 assert any(e.get("event", {}).get("type") == "stream.reset" for e in events)
     finally:

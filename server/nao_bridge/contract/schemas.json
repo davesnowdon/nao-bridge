@@ -3411,106 +3411,118 @@
       "additionalProperties": true
     },
     "ThresholdRule": {
-      "anyOf": [
-        {
-          "type": "object",
-          "properties": {
-            "sensor": {
-              "enum": [
-                "battery.charge",
-                "sonar.left",
-                "sonar.right"
-              ]
-            },
-            "direction": {
-              "enum": [
-                "below",
-                "above"
-              ]
-            },
-            "enter": {
-              "type": "number"
-            },
-            "exit": {
-              "type": "number"
-            }
+      "if": {
+        "properties": {
+          "sensor": {
+            "enum": [
+              "battery.charge",
+              "sonar.left",
+              "sonar.right"
+            ]
+          }
+        },
+        "required": [
+          "sensor"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "sensor": {
+            "enum": [
+              "battery.charge",
+              "sonar.left",
+              "sonar.right"
+            ]
           },
-          "required": [
-            "sensor",
-            "direction",
-            "enter",
-            "exit"
-          ],
-          "allOf": [
-            {
-              "if": {
-                "properties": {
-                  "sensor": {
-                    "const": "battery.charge"
-                  }
-                },
-                "required": [
-                  "sensor"
-                ]
-              },
-              "then": {
-                "properties": {
-                  "enter": {
-                    "minimum": 0,
-                    "maximum": 100
-                  },
-                  "exit": {
-                    "minimum": 0,
-                    "maximum": 100
-                  }
+          "direction": {
+            "enum": [
+              "below",
+              "above"
+            ]
+          },
+          "enter": {
+            "type": "number"
+          },
+          "exit": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "sensor",
+          "direction",
+          "enter",
+          "exit"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "sensor": {
+                  "const": "battery.charge"
                 }
               },
-              "else": {
-                "properties": {
-                  "enter": {
-                    "minimum": 0.2,
-                    "exclusiveMaximum": 5
-                  },
-                  "exit": {
-                    "minimum": 0.2,
-                    "exclusiveMaximum": 5
-                  }
+              "required": [
+                "sensor"
+              ]
+            },
+            "then": {
+              "properties": {
+                "enter": {
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "exit": {
+                  "minimum": 0,
+                  "maximum": 100
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "enter": {
+                  "minimum": 0.2,
+                  "exclusiveMaximum": 5
+                },
+                "exit": {
+                  "minimum": 0.2,
+                  "exclusiveMaximum": 5
                 }
               }
             }
-          ],
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "properties": {
-            "sensor": {
-              "type": "string",
-              "pattern": "^joint\\.[A-Za-z][A-Za-z0-9_]*\\.temperature$",
-              "maxLength": 128
-            },
-            "direction": {
-              "enum": [
-                "below",
-                "above"
-              ]
-            },
-            "enter": {
-              "type": "number"
-            },
-            "exit": {
-              "type": "number"
-            }
+          }
+        ],
+        "additionalProperties": false
+      },
+      "else": {
+        "type": "object",
+        "properties": {
+          "sensor": {
+            "type": "string",
+            "pattern": "^joint\\.[A-Za-z][A-Za-z0-9_]*\\.temperature$",
+            "maxLength": 128
           },
-          "required": [
-            "sensor",
-            "direction",
-            "enter",
-            "exit"
-          ],
-          "additionalProperties": false
-        }
-      ]
+          "direction": {
+            "enum": [
+              "below",
+              "above"
+            ]
+          },
+          "enter": {
+            "type": "number"
+          },
+          "exit": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "sensor",
+          "direction",
+          "enter",
+          "exit"
+        ],
+        "additionalProperties": false
+      }
     },
     "AcceptedThreshold": {
       "anyOf": [

@@ -146,6 +146,41 @@ async def test_unconfirmed_microphone_stop_fences_the_current_generation(socket_
             assert (await replacement.wait(timeout=3)).status == "completed"
 
 
+async def test_cold_microphone_can_finish_setup_and_release_after_session_close(
+    socket_rig, tmp_path
+):
+    async with socket_rig(asset_directory=tmp_path, backend_timeout_seconds=0.15) as (
+        url,
+        core,
+        backend,
+    ):
+        started = asyncio.Event()
+        stopping = asyncio.Event()
+
+        async def cold_feed(operation_id, session_id):
+            started.set()
+            await stopping.wait()
+            await asyncio.sleep(0.4)
+            return {"cancelled": True}
+
+        original_run, original_stop = backend.run_microphone_feed, backend.stop
+
+        async def stop(*args, **kwargs):
+            result = await original_stop(*args, **kwargs)
+            stopping.set()
+            return result
+
+        backend.run_microphone_feed, backend.stop = cold_feed, stop
+        async with AsyncNao(url) as nao:
+            await nao.recordings.microphone(duration=5)
+            await asyncio.wait_for(started.wait(), 1)
+        assert core.recordings.microphone_feed is None
+        backend.run_microphone_feed, backend.stop = original_run, original_stop
+        async with AsyncNao(url) as next_client:
+            recording = await next_client.recordings.microphone(duration=0.3)
+            assert (await recording.wait(timeout=3)).status == "completed"
+
+
 async def test_cancelling_before_the_first_pcm_block_reports_cancelled(socket_rig, tmp_path):
     async with socket_rig(asset_directory=tmp_path) as (url, _, backend), AsyncNao(url) as nao:
 
