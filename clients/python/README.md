@@ -78,7 +78,8 @@ Joint-control factories return context managers directly: use `with` or `async w
 without awaiting the factory.
 
 For per-utterance voice selection, call `nao.speech.options()` to see the
-robot’s installed `voices` and `languages`. Pass a name from that list to
+robot’s installed `voices` and `languages`. If speech is still starting, query
+the options again on the same connection. Pass an installed voice name to
 `nao.speech.say(text, voice=voice_name)`. The same argument works with
 `animated=True`. The next utterance uses the previous voice again.
 
@@ -207,7 +208,8 @@ Read fresh state initially and after stream resets. See the
 
 ## Finite walking
 
-Prepare an awake, stiff robot in a standing posture before moving.
+Prepare an awake robot in a standing posture with stiff legs before moving.
+The hands can stay relaxed.
 For a connected fake fixture the software workflow can be exercised directly.
 
 ```python

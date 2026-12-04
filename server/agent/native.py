@@ -1,6 +1,7 @@
 """NAOqi adapters. Only this process loads the legacy SDK."""
 from __future__ import print_function
 
+from collections import deque
 import numbers
 import json
 import os
@@ -114,13 +115,8 @@ class NativeDriver(object):
         self.safety_session = qi.Session()
         self.session.connect(self.endpoint, _async=True).value(2000)
         self.safety_session.connect(self.endpoint, _async=True).value(2000)
-        self.tts = self.session.service("ALTextToSpeech", _async=True).value(1000)
-        self.safety = self.safety_session.service("ALTextToSpeech", _async=True).value(1000)
+        self.start_speech_probe()
         self.memory = self.session.service("ALMemory", _async=True).value(1000)
-        languages = self.call(self.tts, "getAvailableLanguages")
-        voices = self.call(self.tts, "getAvailableVoices")
-        language = self.call(self.tts, "getLanguage")
-        voice = self.call(self.tts, "getVoice")
         touch_events = []
         for event, sensor in TOUCH.items():
             try:
@@ -135,9 +131,9 @@ class NativeDriver(object):
             "connection": "connected", "reason": None, "name": None, "model": None,
             "naoqi_version": None, "touch_available": bool(touch_events),
             "touch_events": touch_events,
-            "speech": {"available": bool(languages), "cancellable": True,
-                       "languages": list(languages),
-                       "voices": list(voices), "default_language": language, "default_voice": voice},
+            "speech": {"available": False, "cancellable": False, "languages": [], "voices": [],
+                       "default_language": None, "default_voice": None,
+                       "animated": {"available": False, "reason": "native_service_unavailable"}},
         }
         for service, method, target in [("ALSystem", "robotName", "name"), ("ALSystem", "systemVersion", "naoqi_version")]:
             try:
@@ -155,8 +151,9 @@ class NativeDriver(object):
             self.safety_motion = None
         if self.motion:
             self.odometry = Odometry(self.motion.motion, self.call)
+            legs = self.motion.chains.get("LLeg", []) + self.motion.chains.get("RLeg", [])
             self.locomotion = Locomotion(self.motion.motion, self.safety_motion,
-                                         self.motion.names, self.call, monotonic)
+                                         self.motion.names, legs, self.call, monotonic)
             self.description["locomotion"] = self.locomotion.catalog
         try:
             self.posture = PostureObservation(self.session, self.call)
@@ -198,7 +195,6 @@ class NativeDriver(object):
         self.description["face_tracker"] = self.tracker.catalog
         self.lights = Lights(self.session, self.memory, self.call)
         self.description["lights"] = self.lights.catalog()
-        self.discover_animated_speech()
         self.behaviors = Behaviors(self.session, self.safety_session, self.memory, self.call,
                                    self.observe)
         self.description["behaviors"] = self.behaviors.catalog
@@ -215,6 +211,7 @@ class NativeDriver(object):
             "max_translation_m_s": MAX_TRANSLATION, "max_rotation_rad_s": MAX_ROTATION,
         }
         self._connected.set()
+        self.refresh_speech()
         return self.description
 
     def touch_callback(self, sensor):
@@ -322,25 +319,77 @@ class NativeDriver(object):
             raise ValueError("Lights unavailable")
         return self.lights.dispatch(payload)
 
-    def discover_animated_speech(self):
-        try:
-            self.animated_speech = self.session.service("ALAnimatedSpeech", _async=True).value(500)
-        except Exception:
-            self.animated_speech = None
-        available = bool(self.animated_speech and self.motion and self.safety_motion
+    def start_speech_probe(self):
+        # The result slot belongs to this connection. A late result after reconnect
+        # cannot publish proxies or change the new connection's capabilities.
+        result = self.speech_probe = deque()
+        session, safety_session = self.session, self.safety_session
+        discover_tts = self.tts is None
+        animated = self.animated_speech
+
+        def probe():
+            tts = safety = options = None
+            animated_service = animated
+            if discover_tts:
+                try:
+                    tts = session.service("ALTextToSpeech", _async=True).value(1000)
+                    safety = safety_session.service("ALTextToSpeech", _async=True).value(1000)
+                    languages = self.call(tts, "getAvailableLanguages")
+                    if languages:
+                        options = {"available": True, "cancellable": True, "languages": list(languages),
+                                   "voices": list(self.call(tts, "getAvailableVoices")),
+                                   "default_language": self.call(tts, "getLanguage"),
+                                   "default_voice": self.call(tts, "getVoice")}
+                except Exception:
+                    pass
+            if animated_service is None:
+                try:
+                    animated_service = session.service("ALAnimatedSpeech", _async=True).value(500)
+                except Exception:
+                    pass
+            result.append((tts, safety, options, animated_service))
+
+        worker = threading.Thread(target=probe)
+        worker.daemon = True
+        worker.start()
+
+    def refresh_speech(self):
+        if self.speech_probe is None:
+            needs_animated = self.locomotion and self.locomotion.catalog["available"] and self.animated_speech is None
+            if (self.tts is None or needs_animated) and monotonic() >= self.next_speech_probe:
+                self.start_speech_probe()
+            return False
+        if not self.speech_probe:
+            return False
+        tts, safety, options, animated = self.speech_probe.popleft()
+        self.speech_probe = None
+        self.next_speech_probe = monotonic() + self.speech_retry_seconds
+        self.speech_retry_seconds = min(30, self.speech_retry_seconds * 2)
+        speech = self.description["speech"].copy()
+        if options is not None:
+            self.tts, self.safety = tts, safety
+            speech.update(options)
+        self.animated_speech = animated
+        available = bool(speech["available"] and animated and self.motion and self.safety_motion
                          and self.locomotion and self.locomotion.catalog["available"])
-        self.description["speech"]["animated"] = {
-            "available": available,
-            "reason": None if available else "native_service_unavailable",
-        }
+        speech["animated"] = {"available": available, "reason": None if available else "native_service_unavailable"}
+        if self.description["speech"] == speech:
+            return False
+        self.description = dict(self.description, speech=speech)
+        return True
 
     def prepare_animated_speech(self, payload):
         speech = self.description["speech"]
         if not speech["animated"]["available"] or not self.animated_speech:
             raise ValueError("Animated speech is unavailable")
-        self.require_stiff(self.motion.names)
+        if self.call(self.motion.motion, "robotIsWakeUp") is not True:
+            error = ValueError("Animated speech requires an awake robot")
+            error.code = "precondition_failed"
+            raise error
 
     def speak(self, payload):
+        if self.tts is None or self.safety is None:
+            raise ValueError("Speech is unavailable")
         text = u"\\vol=%d\\\\rspd=%d\\%s" % (
             int(round(payload["volume"] * 100)), int(round(payload["rate"] * 100)), payload["text"])
         animated = payload.get("animated", False)
@@ -531,7 +580,7 @@ class NativeDriver(object):
         if kind == "posture":
             if not self.posture or payload["name"] not in self.posture.names:
                 raise ValueError("Unknown or unavailable posture")
-            self.require_stiff(payload["names"])
+            self.require_stiff([name for name in payload["names"] if name not in ("LHand", "RHand")])
 
     def motion_action(self, payload):
         kind = payload["kind"]
@@ -562,6 +611,10 @@ class NativeDriver(object):
     def close(self):
         self.fence_speech_selection()
         self._connected.clear()
+        self.speech_probe = None
+        self.speech_retry_seconds = 1
+        self.next_speech_probe = 0
+        self.tts = self.safety = None
         self.locomotion = self.odometry = None
         self.lights = None
         self.animated_speech = None

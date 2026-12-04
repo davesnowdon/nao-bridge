@@ -352,9 +352,7 @@ class VelocityControls(ControlLifetimes):
             raise BridgeError("invalid_request", "Velocity exceeds the supported limits")
         resources = ["joint." + joint["name"] for joint in self.core.info.get("joints", [])]
         if record is None:
-            self.core.require_joint_motion(resources)
-            if self.core.samples["motion"]["value"]["locomotion_active"]:
-                raise BridgeError("resource_busy", "Native locomotion already active", 409)
+            self.core.require_walking_state()
         return [*resources, "locomotion"], {"x": x, "y": y, "yaw": yaw}
 
     async def send(self, sid: str, payload: dict[str, Any]) -> dict[str, Any]:

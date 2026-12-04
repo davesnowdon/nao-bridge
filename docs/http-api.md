@@ -161,7 +161,8 @@ pi radians rotation. Speed defaults to 0.3 of the discovered default step
 frequency. Values must be positive, at most one and within the discovered
 frequency bounds. Physical velocity depends on the native gait and surface.
 
-The robot must be awake, idle and have stiff joints with fresh observations.
+Walking requires fresh observations of an awake, idle robot and positive stiffness
+in its discovered leg joints. Its hands and arms can be relaxed.
 Prepare it explicitly before a move. Walking reserves locomotion and the body
 joints so concurrent joint, posture and autonomy commands cannot interfere.
 The bridge leaves native safeguards enabled. A successful operation reports
@@ -270,7 +271,8 @@ expiring, cancelling or revoking a session never implicitly relaxes the robot.
 
 `POST /motion/posture_changes` accepts `{"name":"StandInit","speed":0.4}`.
 Use a discovered posture name; speed is a ratio in (0,1], default 0.4. Posture
-changes require fresh state, an awake robot and stiff joints. They temporarily
+changes require fresh state, an awake robot and stiff body joints apart from the
+two hand grippers. They temporarily
 own all joints and locomotion. A native `false` result is reported as a failed
 operation, not a reached posture.
 
@@ -351,7 +353,7 @@ The target is robot-relative. `x` is forward and `y` is left in m/s. `yaw` is
 counterclockwise in rad/s. Supply a full target on each update. A missing axis
 defaults to zero. The initial fixture bounds are a planar speed norm of
 0.10 m/s and a yaw rate magnitude of 0.40 rad/s. A live session and fresh,
-awake and stiff motion state are required to start.
+observations of an awake, idle robot with stiff leg joints are required to start.
 
 Sequence zero creates one `motion.velocity_control` Operation that reserves
 locomotion and the body joints. Each PUT returns 202 with the same operation
@@ -602,7 +604,11 @@ Both Python clients offer `lights.groups()`, `lights.state()`, and
 
 `GET /speech/options` reports available languages and voices, defaults,
 volume and rate bounds, plus availability of animated speech for the current
-connection generation. Both Python clients expose this as `speech.options()`
+connection generation. During cold boot, motion, cameras and sensors can be
+available while the speech catalogue is still loading. Read speech options again
+on the same session. The agent retries speech discovery on the same connection
+with a delay that grows from one to 30 seconds. Initial connection still requires
+the native memory service. Both Python clients expose this as `speech.options()`
 without creating a session. Use an installed voice name from `voices` for one
 utterance, for example `nao.speech.say(text, voice=voice_name)`. A voice
 selects its own language. If you supply both fields they must agree. For
@@ -618,8 +624,8 @@ animated utterances.
 To use contextual gestures, pass `animated: true` in HTTP or
 `animated=True` in `speech.say()`. Check the `animated` availability and
 `animated_languages` list in speech options. Animated speech also needs fresh
-state showing an awake robot and stiff joints. It requests neither wake nor
-stiffness. The resulting `speech.animated_utterance` Operation owns speech
+motion state showing an awake robot. NAOqi selects contextual gestures with the
+current stiffness settings. The bridge does not wake the robot or stiffen relaxed joints. The resulting `speech.animated_utterance` Operation owns speech
 output, locomotion and all discovered joint and light resources.
 
 Cancel and all-motion stop can target animated speech. Confirmation requires

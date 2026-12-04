@@ -112,3 +112,25 @@ async def test_async_and_sync_walk_and_typed_odometry_through_http(socket_rig):
                 assert pose and pose.pose and pose.pose.y == pytest.approx(0.2)
 
         await asyncio.to_thread(run)
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("POST", "/api/motion/moves", {"x": 0.1}),
+        ("PUT", "/api/motion/velocity", {"control_id": "drive", "sequence": 0, "x": 0.02}),
+        ("POST", "/api/motion/posture_changes", {"name": "StandInit"}),
+        ("POST", "/api/speech/utterances", {"text": "Hello", "animated": True}),
+    ],
+)
+async def test_relaxed_hands_allow_whole_body_operations_and_still_reserve_hands(
+    rig, method, path, body
+):
+    async with rig() as (client, core, backend):
+        backend.joint_state["stiffness"]["LHand"] = 0.0
+        _, headers = await new_session(client)
+        await core.fresh_state(["joints", "motion"], 250, 1000)
+        reply = await client.request(method, path, json=body, headers=headers)
+        assert reply.status_code == 202, reply.text
+        assert "joint.LHand" in reply.json()["resources"]
+        assert backend.joint_state["stiffness"]["LHand"] == 0.0

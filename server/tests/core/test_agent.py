@@ -309,22 +309,19 @@ def test_stop_during_light_fade_waits_for_actual_completion(agent_module):
     assert agent.stop(stop)["results"]["fade"] == reply["result"]
 
 
-def test_native_animated_speech_available_with_motion_services(agent_module):
+@pytest.mark.parametrize("motion_available", [True, False])
+def test_animated_speech_discovery_requires_motion_and_speech(agent_module, motion_available):
+    from collections import deque
+
     driver = agent_module.NativeDriver("unused", lambda *args: None)
-    driver.session = types.SimpleNamespace(
-        service=lambda *args, **kwargs: types.SimpleNamespace(value=lambda timeout: object())
-    )
-    driver.description = {"speech": {}}
-    driver.motion = driver.safety_motion = object()
+    driver.description = {"speech": {"available": False}}
+    driver.speech_probe = deque([(object(), object(), {"available": True}, object())])
+    driver.speech_retry_seconds = 1
+    driver.motion = object()
+    driver.safety_motion = object() if motion_available else None
     driver.locomotion = types.SimpleNamespace(catalog={"available": True})
-    driver.discover_animated_speech()
-    assert driver.description["speech"]["animated"]["available"] is True
-    driver.safety_motion = None
-    driver.discover_animated_speech()
-    assert driver.description["speech"]["animated"] == {
-        "available": False,
-        "reason": "native_service_unavailable",
-    }
+    assert driver.refresh_speech()
+    assert driver.description["speech"]["animated"]["available"] is motion_available
 
 
 def test_native_behavior_uses_live_installation_even_outside_catalogue(agent_module):

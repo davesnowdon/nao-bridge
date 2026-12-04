@@ -787,6 +787,9 @@ class Agent(object):
                     self.description = self.driver.connect()
                     self.observe("connection", self.description)
                     self.sampler.configure(self.driver.sample_readers())
+                elif self.driver.refresh_speech():
+                    self.description = self.driver.description
+                    self.observe("connection", self.description)
                 time.sleep(0.1)
             except Exception:
                 self.sampler.configure({})

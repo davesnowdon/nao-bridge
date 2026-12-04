@@ -12,6 +12,25 @@ from nao_bridge_client import AsyncNao, Nao  # noqa: E402
 SPEECH = "/api/speech/utterances"
 
 
+async def test_same_generation_speech_discovery_preserves_session_and_samples(rig):
+    async with rig() as (client, core, _):
+        discovery = core.info
+        await core.backend_event("connection", {**discovery, "speech": {"available": False}})
+        _, headers = await new_session(client)
+        generation = core.generation
+        await core.fresh_state(["motion"], 250, 1000)
+        options = (await client.get("/api/speech/options")).json()
+        assert options["support"]["status"] == "unavailable"
+        assert (
+            await client.post(SPEECH, headers=headers, json={"text": "Hello"})
+        ).status_code == 422
+        await core.backend_event("connection", discovery)
+        assert core.generation == generation and core.samples["motion"]
+        assert (await client.get("/api/speech/options")).json()["support"]["status"] == "available"
+        reply = await client.post(SPEECH, headers=headers, json={"text": "Hello"})
+        assert (await wait_operation(client, reply.json()["id"], headers))["status"] == "succeeded"
+
+
 async def test_speech_options_distinguish_ordinary_speech_and_animated_gate(rig):
     async with rig() as (client, core, backend):
         _, headers = await new_session(client)

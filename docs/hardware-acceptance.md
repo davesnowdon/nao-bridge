@@ -25,6 +25,31 @@ machine-readable results are saved alongside it. If the matching local Docker
 container is accessible, its image details and logs are collected automatically;
 unavailable metadata is noted without blocking the tests.
 
+## Next hardware session
+
+Use the same candidate image on NAO6 with NAOqi 2.8 and NAOv5 with NAOqi 2.1. All rows below await physical verification on both
+robots for this candidate. Keep the runner output under `hardware-results/`.
+For the supervised checks, record the image digest, firmware, operation IDs,
+observed effects and any partial result in the same run report. Run one robot
+at a time. The scripts save their own reports where indicated.
+
+| Check | What to observe |
+| --- | --- |
+| Cold boot and posture | Start the bridge while NAO boots. Use `--inspect` and read `GET /api/speech/options` repeatedly. Compare the observed posture name, family and measured leg shape with the actual pose. If speech starts late, confirm fresh sensors or a camera still work first, then speak using the same session and connection generation. If speech is already ready, record that the delayed case was unobserved. |
+| Life, sonar and sampling | Time Life off and on from the public API and record the physical posture and motor state. Run `--sample-timing --with-sonar` while stationary. Compare motion sample ages with and without the sonar observer, and with the earlier posture-family baseline where available. Confirm observer cleanup and a fresh subscription. |
+| Relaxed hand and walking | With Life off, an awake, stable robot and a clear floor, relax one hand through the API and confirm zero measured hand stiffness with stiff legs. Try a posture change, a short finite walk, a short velocity control and an animated phrase. Verify the operation results and physical effects. Check hand stiffness before each action as NAOqi may change it. The agent must never add a hand-stiffening command. |
+| Expression and installed behaviours | Run the [animated speech check](#animated-speech) with an installed alternative voice or language. Confirm voice, movement, early cancellation and return to the original voice. If only one voice is installed, record its name and skip the voice comparison. Run the [named behaviour stop check](#installed-behaviour-cancellation) and confirm the observed effect ends and fresh work succeeds. |
+| Continuous control and gestures | Use a small head setpoint and let its lease expire. Compare measured and commanded angles and observe whether the head holds. For low-speed velocity, observe expiry and explicit stop, then record distance or odometry. Try nod, shake, wave and point from their advertised postures. Start and stop head-only face tracking, confirm a hold and reacquire it. |
+| Reference applications | Use [keyboard drive](../examples/keyboard/README.md) to check release, Space, loss of window focus and close during a short move. Check Wanderer’s 10 cm step with fresh motion and clear sonar, especially on NAOv5. Run the [presentation](../examples/presentation/README.md) and verify the gestures, lights and speech. Smoke-test Recorder capture, replay and a slider release. |
+| Microphone | Start a recording on a cold connection, make a sound, download the WAV and listen. Stop a recording during setup and start another on the same connection. If audio is missing, use the [microphone probe](#checking-microphone-capture) to distinguish setup, callback delivery and cleanup. |
+| Camera and vision | Record sustained clips at 1, 3 and 5 fps with preview off, then repeat with preview attached. Record actual frame counts, timing and partial-asset status. Stop and reacquire preview and vision observers, then take a still on the same connection. |
+| Passive observations | Compare posture and temperature readings with observed state, check head, hand and foot events with `--hand-foot` and confirm subscription cleanup. Exercise temperature thresholds using a threshold near the current reading. Record fall or thermal alerts only if they occur naturally. |
+
+Idle network disconnection and Apple Silicon verification remain deferred.
+Physical stop after loss of the agent or bridge connection is a separate open
+release check. The supervised cancellation and expiry checks above cover a
+connected bridge.
+
 ### Checking posture during boot
 
 Use `--inspect` for a read-only report. The report shows the native posture name and family alongside the shape

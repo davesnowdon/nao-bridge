@@ -1516,7 +1516,12 @@ class Core:
 
     def expression_resources(self, *, ready: bool = True) -> list[str]:
         joints = ["joint." + item["name"] for item in self.info.get("joints", [])]
-        self.require_joint_motion(joints, ready=ready)
+        if ready:
+            motion = self.state(["motion"])["groups"]["motion"]
+            if motion["quality"] != "fresh" or not motion["value"]["awake"]:
+                raise BridgeError(
+                    "precondition_failed", "Animated speech requires fresh awake state", 409
+                )
         return ["locomotion", *joints, *self.light_resources()]
 
     def light_resources(self) -> list[str]:
@@ -1684,6 +1689,15 @@ class Core:
         )
         return copy.deepcopy(op.public)
 
+    def require_walking_state(self) -> None:
+        chains = self.info.get("chains", {})
+        legs = chains.get("LLeg", []) + chains.get("RLeg", [])
+        if not legs:
+            raise BridgeError("unsupported", "Walking leg joints unavailable", 422)
+        self.require_joint_motion(["joint." + name for name in legs])
+        if self.samples["motion"]["value"]["locomotion_active"]:
+            raise BridgeError("resource_busy", "Native locomotion already active", 409)
+
     def require_joint_motion(self, resources: list[str], *, ready: bool = True) -> None:
         targets = {resource.removeprefix("joint.") for resource in resources}
         if any(
@@ -1790,7 +1804,9 @@ class Core:
                             "precondition_failed", "Fresh joint and motion state required", 409
                         )
                     if not state["motion"]["value"]["awake"] or any(
-                        state["joints"]["value"]["stiffness"].get(name, 0) <= 0 for name in names
+                        (state["joints"]["value"]["stiffness"].get(name) or 0) <= 0
+                        for name in names
+                        if name not in ("LHand", "RHand")
                     ):
                         raise BridgeError(
                             "precondition_failed",
@@ -1815,9 +1831,7 @@ class Core:
                 if move["speed"] < catalog["minimum_speed"]:
                     raise BridgeError("unsupported", "Speed below native frequency range", 422)
                 if ready:
-                    self.require_joint_motion(resources[:-1])
-                    if self.samples["motion"]["value"]["locomotion_active"]:
-                        raise BridgeError("resource_busy", "Native locomotion already active", 409)
+                    self.require_walking_state()
                 payload["move"] = move
                 operation_kind = "motion.move"
         retained = (

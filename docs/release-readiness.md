@@ -7,6 +7,9 @@ consult capabilities before using optional functions. Reattachment reports a
 gap and current observations. Stable operation and asset rules are part of the
 contract. [Compatibility and lifecycle guide](client-contract.md)
 
+The [next hardware session](hardware-acceptance.md#next-hardware-session) lists
+the outstanding checks for each robot and the evidence to record.
+
 ## Platform and robot coverage
 
 | Platform or robot | Observed evidence | Remaining release checks |

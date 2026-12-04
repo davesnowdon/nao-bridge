@@ -145,6 +145,14 @@ def delayed_set_voice(self, voice):
 freeze_selection = [False]
 FixtureSpeech.setVoice = delayed_set_voice
 
+allow_catalogue = threading.Event()
+original_voices = FixtureSpeech.getAvailableVoices
+def startup_voices(self):
+    if not allow_catalogue.is_set():
+        raise RuntimeError('speech voices still loading')
+    return original_voices(self)
+FixtureSpeech.getAvailableVoices = startup_voices
+
 seen = []
 endpoint = FixtureDriver(lambda *args: None)
 driver = NativeDriver(endpoint.endpoint, lambda *args: None)
@@ -156,6 +164,22 @@ try:
     assert description['velocity_control']['available'] and description['face_tracker']['available']
     assert description['speaker_sample_rate_hz'] == 22050
     print('Production driver discovered audio, gestures, joint controls, velocity and tracking')
+    assert driver.connected() and not description['speech']['available']
+    session = driver.session
+    assert driver.sample_readers()['motion']()['awake']
+    assert description['cameras']
+    allow_catalogue.set()
+    deadline = monotonic() + 5
+    while not driver.description['speech']['available']:
+        assert monotonic() < deadline, 'speech discovery did not recover'
+        driver.refresh_speech()
+        time.sleep(0.01)
+    assert driver.connected() and driver.session is session
+    print('Native speech startup: motion and camera available; voices recovered on same session')
+    endpoint.motion_impl.stiffness['LHand'] = 0
+    driver.locomotion.prepare_walk()
+    driver.prepare_animated_speech({})
+    assert endpoint.motion_impl.stiffness['LHand'] == 0
     speech = endpoint.work_impl
     base = {'text': 'Voice test', 'volume': 0.5, 'rate': 1.0}
     for selection in [{'voice': 'fixture-japanese'}, {'animated': True, 'language': 'Japanese'}]:
@@ -435,7 +459,8 @@ safety.connect(server.endpoints()[0])
 try:
     motion, stop_motion = client.service('ALMotion'), safety.service('ALMotion')
     call = lambda obj, method, *args: getattr(obj, method)(*args, **{'_async': True}).value(1000)
-    adapter = Locomotion(motion, stop_motion, ['LLeg', 'RLeg'], call, monotonic)
+    adapter = Locomotion(motion, stop_motion, ['LLeg', 'RLeg', 'LHand'],
+                         ['LLeg', 'RLeg'], call, monotonic)
     observation = Odometry(motion, call)
     before = observation.sample()
     assert before['pose'] == {'x': 0., 'y': 0., 'yaw': 0.}
