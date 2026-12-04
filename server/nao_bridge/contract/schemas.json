@@ -1790,6 +1790,14 @@
             "null"
           ]
         },
+        "posture_family": {
+          "description": "Current native posture family, independently observed from the named posture. Null when unavailable or unrecognised.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
         "odometry": {
           "$ref": "#/$defs/Odometry"
         }

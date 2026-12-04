@@ -247,6 +247,11 @@ class JointCatalog(WireModel):
     connection_generation: int
 
 
+class CurrentPosture(WireModel):
+    name: str | None = Field(validation_alias="posture")
+    family: str | None = Field(default=None, validation_alias="posture_family")
+
+
 class PosturesData(WireModel):
     items: list[str]
     availability: Capability

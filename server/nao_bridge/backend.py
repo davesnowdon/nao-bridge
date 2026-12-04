@@ -195,6 +195,7 @@ class FakeBackend:
         self.motion_state: dict[str, Any] = {
             "awake": True,
             "posture": "StandInit",
+            "posture_family": "Standing",
             "locomotion_active": False,
         }
         self.autonomy_state: dict[str, bool | str | None] = {
@@ -696,11 +697,13 @@ class FakeBackend:
             self.motion_state["awake"] = awake
             self.joint_state["stiffness"] = dict.fromkeys(payload["names"], 1.0 if awake else 0.0)
             if not awake:
-                self.motion_state["posture"] = "Crouch"
+                self.motion_state.update(posture="Crouch", posture_family="Crouching")
         elif kind == "posture":
             result["reached"] = self.posture_reached
             if self.posture_reached:
-                self.motion_state["posture"] = payload["name"]
+                name = payload["name"]
+                families = {"StandInit": "Standing", "Sit": "Sitting", "Crouch": "Crouching"}
+                self.motion_state.update(posture=name, posture_family=families.get(name))
         return result
 
     async def _walk(

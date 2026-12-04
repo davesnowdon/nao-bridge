@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.25.0",
+  "contract_version": "1.27.0",
   "symbols": [
     "bridge_instance_id",
     "connection_generation",

@@ -237,6 +237,8 @@ class NativeDriver(object):
                              (odometry.motion, "getRobotVelocity", ())])
         if posture:
             requests.append((posture.posture, "getPosture", ()))
+            if posture.families:
+                requests.append((posture.posture, "getPostureFamily", ()))
         futures, errors = {}, {}
         deadline = monotonic() + 1.0
         for service, method, args in requests:
@@ -259,9 +261,17 @@ class NativeDriver(object):
         try:
             value = motion.sample_motion(read)
             value["posture"] = None
+            value["posture_family"] = None
             if posture:
                 try:
                     value["posture"] = posture.sample(read)
+                except Exception:
+                    pass
+            if posture and posture.families:
+                try:
+                    family = read(posture.posture, "getPostureFamily")
+                    if family and family != "Unknown" and family in posture.families:
+                        value["posture_family"] = family
                 except Exception:
                     pass
             if odometry:
