@@ -290,7 +290,7 @@ class JointControls(ControlLifetimes):
     kind = KIND
     schema = "JointSetpoint"
     catalog = "joint_controls"
-    unavailable = "Joint hold has not passed hardware acceptance"
+    unavailable = "Native joint control unavailable"
     defaults = {"speed": 0.1, "ttl": 0.5}
     active_limit = 4
     expiry_reason = "joint_control_expired"
@@ -332,7 +332,7 @@ class VelocityControls(ControlLifetimes):
     kind = VELOCITY_KIND
     schema = "VelocitySetpoint"
     catalog = "velocity_control"
-    unavailable = "Velocity stop has not passed hardware acceptance"
+    unavailable = "Native velocity control unavailable"
     defaults = {"x": 0.0, "y": 0.0, "yaw": 0.0, "ttl": 0.5}
     active_limit = 1
     expiry_reason = "velocity_expired"

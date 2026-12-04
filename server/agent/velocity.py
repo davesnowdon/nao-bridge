@@ -35,7 +35,7 @@ class VelocityControls(LatestControls):
     def validate_target(self, payload):
         native = self.driver.locomotion
         if native is None or not self.driver.velocity_control_available():
-            raise ControlError("unsupported", "Velocity stop has not passed hardware acceptance")
+            raise ControlError("unsupported", "Native velocity control unavailable")
         return ["locomotion"] + native.names
 
     def initial_state(self, payload):

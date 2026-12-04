@@ -253,7 +253,7 @@ class JointControls(LatestControls):
 
     def validate_target(self, payload):
         if not self.driver.joint_control_available():
-            raise ControlError("unsupported", "Joint hold has not passed hardware acceptance")
+            raise ControlError("unsupported", "Native joint control unavailable")
         return self.driver.validate_joint_target(payload)
 
     def initial_state(self, payload):

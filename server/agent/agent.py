@@ -189,8 +189,8 @@ class Agent(object):
         animated = payload.get("animated", False)
         if not isinstance(animated, bool) or (animated and "^" in text):
             return False
-        if animated and any(not isinstance(payload.get(key), string_type)
-                            or not payload[key] for key in ("language", "voice")):
+        if any(not isinstance(payload[key], string_type) or not payload[key]
+               for key in ("language", "voice") if key in payload):
             return False
         for name, lower, upper in [("volume", 0, 1), ("rate", 0.5, 2)]:
             value = payload.get(name)
@@ -245,13 +245,14 @@ class Agent(object):
                 elif request["action"] == "motion_action":
                     self.driver.prepare_motion_action(request["payload"])
                 elif record.get("motion_kind") == "animated_speech":
-                    self.driver.prepare_animated_speech(request["payload"])
+                    payload = request["payload"]
+                    self.driver.prepare_animated_speech(payload)
+                    record["speech_selection"] = "voice" in payload or "language" in payload
                 elif record.get("motion_kind") == "behavior":
                     adapter = self.driver.behaviors
-                    if adapter is None or self.driver.motion is None:
+                    if adapter is None:
                         raise ValueError("Installed behavior unavailable")
                     adapter.prepare(request["payload"]["name"])
-                    self.driver.require_stiff(self.driver.motion.names)
                     record.update(behavior=adapter, behavior_name=request["payload"]["name"])
                 with self.lock:
                     if record.get("stop_requested"):
@@ -271,6 +272,10 @@ class Agent(object):
                         future = getattr(self.driver, request["action"])(request["payload"])
                     record["future"] = future
                 native_result = future.value()
+                if request["action"] == "speak" and isinstance(native_result, dict) and "selection_error" in native_result:
+                    record.update(status="rejected", finished=monotonic())
+                    self.reply(replies, request, "rejected", code="unsupported", message=native_result["selection_error"])
+                    continue
                 if record.get("motion_kind") == "behavior":
                     if not record["behavior"].inactive(record["behavior_name"]):
                         raise RuntimeError("Native behavior is still running")
@@ -689,6 +694,8 @@ class Agent(object):
                     except Exception:
                         pass
                 stopped = stop_acknowledged and future is not None and future.isFinished()
+                if animated and stopped and record.get("speech_selection") and future.hasError():
+                    stopped = False
                 if behavior and stopped:
                     try:
                         stopped = record["behavior"].inactive(record["behavior_name"])

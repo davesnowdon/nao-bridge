@@ -542,7 +542,7 @@
         "try to renew the ended control_id"
       ],
       "expected": [
-        "software fixtures advertise velocity; hardware remains gated",
+        "velocity is available when native locomotion and stop services are present",
         "locomotion and body joints are reserved by one operation",
         "the newer sequence keeps the operation ID and the duplicate keeps its expiry",
         "the older update is rejected with stale_sequence",

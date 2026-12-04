@@ -28,6 +28,20 @@ async def test_discover_without_native_stop_service(rig):
         assert disconnected["items"] == [] and disconnected["running"] is None
 
 
+async def test_installed_behavior_can_run_on_a_resting_robot(rig):
+    async with rig() as (client, core, backend):
+        backend.motion_state["awake"] = False
+        backend.joint_state["stiffness"] = dict.fromkeys(backend.joint_state["stiffness"], 0.0)
+        await core.fresh_state(["joints", "motion"], 250, 1000)
+        _, headers = await new_session(client)
+        accepted = await client.post(RUN, headers=headers, json={"name": "fixture/greet"})
+        assert accepted.status_code == 202
+        assert (await wait_operation(client, accepted.json()["id"], headers))[
+            "status"
+        ] == "succeeded"
+        assert not backend.motion_state["awake"]
+
+
 @pytest.mark.parametrize(
     ("name", "code"), [("absent", "unsupported"), ("fixture/greet", "resource_busy")]
 )

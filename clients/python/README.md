@@ -77,6 +77,11 @@ Sync subscriptions use `with nao.events.subscribe(...)` and ordinary iteration.
 Joint-control factories return context managers directly: use `with` or `async with`
 without awaiting the factory.
 
+For per-utterance voice selection, call `nao.speech.options()` to see the
+robot’s installed `voices` and `languages`. Pass a name from that list to
+`nao.speech.say(text, voice=voice_name)`. The same argument works with
+`animated=True`. The next utterance uses the previous voice again.
+
 ## Posture, speech and animations
 
 To check whether NAO is standing, read the posture family. The robot can
@@ -301,7 +306,7 @@ Use the same control ID and a greater sequence to update it. The scope's
 operation reports expiry, controlled stop or an unknown result. A lost
 acknowledgement raises `BridgeError` with code `control_outcome_unknown`.
 With `AsyncNao` use `async with nao.motion.velocity(...)` and await updates.
-Check capabilities first. Physical velocity remains gated.
+Check the robot’s `motion.velocity` capability before starting a control.
 
 ## Vocabulary listeners
 

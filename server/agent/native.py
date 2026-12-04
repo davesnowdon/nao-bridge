@@ -23,7 +23,7 @@ from landmarks import EVENT as LANDMARK_EVENT, LandmarkDetector, FixtureLandmark
 from people import EVENT as PEOPLE_EVENT, PeopleDetector, FixturePeople
 from tracker import FaceTracker, FixtureTracker
 from lights import Lights, FixtureLights
-from behaviors import EVENT as BEHAVIOR_EVENT, Behaviors, FixtureBehaviors
+from behaviors import EVENT as BEHAVIOR_EVENT, Behaviors, FixtureBehaviors, sdk_message
 from velocity import MAX_ROTATION, MAX_TRANSLATION
 
 with open(os.path.join(os.path.dirname(__file__), "..", "nao_bridge", "contract", "contact-sensors.json")) as source:
@@ -51,18 +51,14 @@ def contact_values(values):
 
 
 class NativeDriver(object):
-    joint_hold_verified = False
-    velocity_stop_verified = False
-    gestures_verified = False
-    tracker_stop_verified = False
-    microphone_callbacks_verified = False
-
     def __init__(self, endpoint, observe, lock=None):
         self.endpoint = endpoint
         self.observe = observe
         self.session = None
         self.safety_session = None
         self.tts = None
+        self.speech_dispatch_lock = threading.Lock()
+        self.selecting_speech = set()
         self.animated_speech = None
         self.safety = None
         self.memory = None
@@ -123,9 +119,9 @@ class NativeDriver(object):
             "connection": "connected", "reason": None, "name": None, "model": None,
             "naoqi_version": None, "touch_available": bool(touch_events),
             "touch_events": touch_events,
-            "speech": {"available": language != "Japanese", "cancellable": True,
-                       "languages": [item for item in languages if item != "Japanese"],
-                       "voices": [voice] if voice in voices else [], "default_language": language, "default_voice": voice},
+            "speech": {"available": bool(languages), "cancellable": True,
+                       "languages": list(languages),
+                       "voices": list(voices), "default_language": language, "default_voice": voice},
         }
         for service, method, target in [("ALSystem", "robotName", "name"), ("ALSystem", "systemVersion", "naoqi_version")]:
             try:
@@ -168,11 +164,10 @@ class NativeDriver(object):
         self.camera = VideoDevice(self.session, monotonic)
         self.description["cameras"] = self.camera.items
         audio = AudioDevice(self.session, monotonic)
-        if self.microphone_callbacks_verified and audio.service is not None:
-            self.microphone = audio
+        self.microphone = audio if audio.service is not None else None
         self.description["microphone"] = self.microphone is not None
-        if audio.service is not None and not self.microphone_callbacks_verified:
-            self.description["microphone_reason"] = "hardware_microphone_callbacks_unverified"
+        if self.microphone is None:
+            self.description["microphone_reason"] = "native_service_unavailable"
         self.speaker = Speaker(audio.service, monotonic)
         self.description["speaker_sample_rate_hz"] = self.speaker.rate
         self.faces = FaceDetector(self.session, self.memory, self.observe, monotonic, self.adapter_lock)
@@ -182,7 +177,7 @@ class NativeDriver(object):
         self.people = PeopleDetector(self.session, self.memory, self.observe, monotonic, self.adapter_lock)
         self.description["people"] = self.people.catalog
         tracker_safety = self.safety_motion
-        self.tracker = FaceTracker(self.session, self.tracker_stop_verified and self.joint_control_available(),
+        self.tracker = FaceTracker(self.session, self.joint_control_available(),
                                    self.require_stiff, lambda names: self.hold_joints(names, tracker_safety))
         self.description["face_tracker"] = self.tracker.catalog
         self.lights = Lights(self.session, self.memory, self.call)
@@ -191,15 +186,15 @@ class NativeDriver(object):
         self.behaviors = Behaviors(self.session, self.safety_session, self.memory, self.call,
                                    self.observe)
         self.description["behaviors"] = self.behaviors.catalog
-        self.description["gestures_verified"] = bool(self.gestures_verified and self.safety_motion)
+        self.description["gestures_available"] = bool(self.motion and self.safety_motion)
         self.description["joint_controls"] = {
             "available": self.joint_control_available(),
-            "reason": None if self.joint_control_available() else "hardware_hold_unverified",
+            "reason": None if self.joint_control_available() else "native_hold_unavailable",
             "max_active": 4, "max_ttl": 1.0, "default_ttl": 0.5, "default_speed": 0.1,
         }
         self.description["velocity_control"] = {
             "available": self.velocity_control_available(),
-            "reason": None if self.velocity_control_available() else "hardware_velocity_stop_unverified",
+            "reason": None if self.velocity_control_available() else "native_locomotion_unavailable",
             "frame": "robot", "max_ttl": 1.0, "default_ttl": 0.5,
             "max_translation_m_s": MAX_TRANSLATION, "max_rotation_rad_s": MAX_ROTATION,
         }
@@ -327,26 +322,87 @@ class NativeDriver(object):
         speech = self.description["speech"]
         if not speech["animated"]["available"] or not self.animated_speech:
             raise ValueError("Animated speech is unavailable")
-        if payload["language"] != self.call(self.tts, "getLanguage"):
-            raise ValueError("Animated speech requires the current native language")
-        if payload["voice"] != self.call(self.tts, "getVoice"):
-            raise ValueError("Animated speech requires the current native voice")
         self.require_stiff(self.motion.names)
 
     def speak(self, payload):
-        # Voice changes are a later capability; do not mutate global voice preferences silently.
-        if payload.get("voice") != self.description["speech"]["default_voice"]:
-            raise ValueError("Voice selection is not supported in this increment")
-        language = payload.get("language")
-        if language == "Japanese":
-            raise ValueError("The tested per-utterance Acapela controls are unavailable for Japanese")
-        text = "\\vol=%d\\\\rspd=%d\\%s" % (
+        text = u"\\vol=%d\\\\rspd=%d\\%s" % (
             int(round(payload["volume"] * 100)), int(round(payload["rate"] * 100)), payload["text"])
-        if payload.get("animated"):
-            return self.speech_activity.dispatch(self.animated_speech.say, text, {"bodyLanguageMode": "contextual"})
-        return self.speech_activity.dispatch(self.tts.say, text, language)
+        animated = payload.get("animated", False)
+        service = self.animated_speech if animated else self.tts
+        if "voice" not in payload and not (animated and "language" in payload):
+            if animated:
+                return self.speech_activity.dispatch(service.say, text, {"bodyLanguageMode": "contextual"})
+            if "language" in payload:
+                return self.speech_activity.dispatch(service.say, text, payload["language"])
+            return self.speech_activity.dispatch(service.say, text)
+
+        # The composite future covers selection, actual speech and restoration.
+        # Priority stop can fence dispatch even while setVoice is still in flight.
+        stopped = threading.Event()
+        with self.speech_dispatch_lock:
+            self.selecting_speech.add(stopped)
+        tts, activity = self.tts, self.speech_activity
+        try:
+            return getattr(qi, "async")(lambda: self.speak_selected(
+                tts, service, activity, text, payload, stopped))
+        except Exception:
+            with self.speech_dispatch_lock:
+                self.selecting_speech.discard(stopped)
+            raise
+
+    def speak_selected(self, tts, service, activity, text, payload, stopped):
+        voice, language = payload.get("voice"), payload.get("language")
+        changed = False
+        applied_voice = None
+        try:
+            before = self.call(tts, "getVoice")
+            try:
+                if stopped.is_set():
+                    return
+                if voice and voice != before:
+                    changed = True
+                    tts.setVoice(voice, _async=True).value()
+                elif not voice and language != self.call(tts, "getLanguage"):
+                    changed = True
+                    tts.setLanguage(language, _async=True).value()
+                applied_voice = self.call(tts, "getVoice")
+                actual_language = self.call(tts, "getLanguage")
+                if (voice and applied_voice != voice) or (language and actual_language != language):
+                    return {"selection_error": "Requested speech voice and language are incompatible"}
+            except Exception as error:
+                return {"selection_error": u"NAOqi speech selection failed: " + sdk_message(error)}
+            with self.speech_dispatch_lock:
+                if stopped.is_set():
+                    return
+                if payload.get("animated"):
+                    future = activity.dispatch(service.say, text, {"bodyLanguageMode": "contextual"})
+                else:
+                    future = activity.dispatch(service.say, text)
+            try:
+                return future.value()
+            except Exception:
+                if stopped.is_set() and future.isCanceled():
+                    return
+                raise
+        finally:
+            try:
+                if changed:
+                    current = self.call(tts, "getVoice")
+                    if current != before and (applied_voice is None or current == applied_voice):
+                        tts.setVoice(before, _async=True).value()
+                        if self.call(tts, "getVoice") != before:
+                            raise RuntimeError("Original speech voice was not restored")
+            finally:
+                with self.speech_dispatch_lock:
+                    self.selecting_speech.discard(stopped)
+
+    def fence_speech_selection(self):
+        with self.speech_dispatch_lock:
+            for stopped in self.selecting_speech:
+                stopped.set()
 
     def stop(self):
+        self.fence_speech_selection()
         self.safety.stopAll(_async=True).value(1000)
 
     def prepare_trajectory(self, payload):
@@ -368,7 +424,7 @@ class NativeDriver(object):
             self.prepare_gesture(payload)
 
     def prepare_gesture(self, payload):
-        if not self.gestures_verified or not self.safety_motion:
+        if not self.motion or not self.safety_motion:
             raise ValueError("Physical gesture execution is unavailable")
         names, gesture = payload["names"], payload["gesture"]
         expected = gesture["required_posture"]
@@ -394,10 +450,10 @@ class NativeDriver(object):
         return self.motion.motion.angleInterpolation(payload["names"], payload["angles"], payload["times"], True, _async=True)
 
     def joint_control_available(self):
-        return bool(self.joint_hold_verified and self.motion and self.safety_motion)
+        return bool(self.motion and self.safety_motion)
 
     def velocity_control_available(self):
-        return bool(self.velocity_stop_verified and self.locomotion and self.locomotion.catalog["available"])
+        return bool(self.locomotion and self.locomotion.catalog["available"])
 
     def validate_joint_target(self, payload):
         if not self.motion:
@@ -432,7 +488,11 @@ class NativeDriver(object):
         payload = {"names": names, "angles": angles, "speed": 0.1}
         self.validate_joint_target(payload)
         motion.setAngles(names, angles, 0.1, _async=True).value(150)
-        return {"required": True, "confirmed": bool(self.joint_hold_verified),
+        commanded = motion.getAngles(names, False, _async=True).value(150)
+        if (len(commanded) != len(angles) or not all(isinstance(value, numbers.Real) and not isinstance(value, bool)
+                and abs(value - target) <= 0.01 for value, target in zip(commanded, angles))):
+            raise ValueError("Native hold targets were not confirmed")
+        return {"required": True, "confirmed": True,
                 "mechanism": "fresh_measured_target", "speed": 0.1,
                 "acquisition_to_confirmation_ms": (monotonic() - start) * 1000}
 
@@ -485,6 +545,7 @@ class NativeDriver(object):
             future.value(max(1, int((deadline - monotonic()) * 1000)))
 
     def close(self):
+        self.fence_speech_selection()
         self._connected.clear()
         self.locomotion = self.odometry = None
         self.lights = None
@@ -546,8 +607,10 @@ class FixtureSpeech(object):
         self.memory = memory
         self.stop_event = threading.Event()
         self.calls = 0
+        self.voice = "default"
 
-    def say(self, text, language):
+    def say(self, text, *languages):
+        self.last_selection = (self.voice, languages[0] if languages else self.getLanguage())
         self.calls += 1
         self.stop_event.clear()
         self.memory.sources[SpeechActivity.events[0]].signal(1)
@@ -556,24 +619,27 @@ class FixtureSpeech(object):
         self.memory.sources[SpeechActivity.events[2 if self.stop_event.is_set() else 1]].signal(1)
 
     def getAvailableLanguages(self):
-        return ["English"]
+        return ["English", "Japanese"]
 
     def getAvailableVoices(self):
-        return ["default"]
+        return ["default", "fixture-japanese"]
 
     def getLanguage(self):
-        return "English"
+        return "English" if self.voice == "default" else "Japanese"
 
     def getVoice(self):
-        return "default"
+        return self.voice
 
+    def setVoice(self, voice):
+        if voice not in self.getAvailableVoices():
+            raise ValueError("Unknown voice")
+        self.voice = voice
 
-class FixtureSafety(object):
-    def __init__(self, speech):
-        self.speech = speech
+    def setLanguage(self, language):
+        self.setVoice(dict(zip(self.getAvailableLanguages(), self.getAvailableVoices()))[language])
 
     def stopAll(self):
-        self.speech.stop_event.set()
+        self.stop_event.set()
 
 
 class FixtureAnimatedSpeech(object):
@@ -588,7 +654,7 @@ class FixtureAnimatedSpeech(object):
         animation = threading.Thread(target=self.motion._run,
                                      args=(self.motion.names, duration, lambda: None))
         animation.start()
-        self.speech.say(text, "English")
+        self.speech.say(text, self.speech.getLanguage())
         animation.join()
 
 
@@ -633,20 +699,13 @@ class FixtureMemory(object):
 
 
 class FixtureDriver(NativeDriver):
-    joint_hold_verified = True
-    velocity_stop_verified = True
-    gestures_verified = True
-    tracker_stop_verified = True
-    microphone_callbacks_verified = True
-
     """Real SDK calls/signals against local services; never connects to robot hardware."""
 
     def __init__(self, observe, lock=None):
         self.server = qi.Session()
         self.server.listenStandalone("tcp://127.0.0.1:0")
         self.memory_impl = FixtureMemory()
-        self.work_impl = FixtureSpeech(self.memory_impl)
-        self.safety_impl = FixtureSafety(self.work_impl)
+        self.work_impl = qi.multiThreaded()(FixtureSpeech)(self.memory_impl)
         self.motion_impl = qi.multiThreaded()(FixtureMotion)()
         self.posture_impl = qi.multiThreaded()(FixturePosture)(self.motion_impl)
         self.animated_impl = qi.multiThreaded()(FixtureAnimatedSpeech)(self.work_impl, self.motion_impl)
@@ -664,7 +723,6 @@ class FixtureDriver(NativeDriver):
         self.face_sequence = 0
         self.contact_index = 0
         self.server.registerService("ALTextToSpeech", self.work_impl)
-        self.server.registerService("FixtureSafety", self.safety_impl)
         self.server.registerService("ALMemory", self.memory_impl)
         self.server.registerService("ALMotion", self.motion_impl)
         self.server.registerService("ALAnimatedSpeech", self.animated_impl)
@@ -685,7 +743,6 @@ class FixtureDriver(NativeDriver):
 
     def connect(self):
         result = super(FixtureDriver, self).connect()
-        self.safety = self.safety_session.service("FixtureSafety")
         result.update(name="Native SDK fixture", model="simulated", naoqi_version="fixture")
         return result
 

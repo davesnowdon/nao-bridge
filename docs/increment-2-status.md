@@ -114,7 +114,7 @@ requires a connected event stream. Joint sliders use one scoped latest-target
 control, with coalescing in both UI and SDK. An independent application watchdog
 ends the scope after one second without its owning tab's heartbeat or when observed
 joint state is stale; observer tabs never adopt that heartbeat. Hardware availability
-still comes from the bridge's unverified-hold gate. A lost command acceptance blocks
+comes from motion service discovery. A lost command acceptance blocks
 further commands until deliberate reconciliation/cleanup; no action is replayed.
 
 The example records/downloads samples, displays gaps and requires selection of one
@@ -307,8 +307,7 @@ Finite control/hold threads may return normally; permanent service threads still
 trigger supervision if they exit unexpectedly.
 
 The candidate hold submits fresh measured joint angles at speed fraction 0.1,
-without a stiffness change. Native hardware availability remains false; only the
-local SDK fixture enables it. The public setpoint route, operation lifecycle and
+without a stiffness change. The native driver reads back the commanded angles to confirm the hold target. The public setpoint route, operation lifecycle and
 fake backend, Python control helpers and Recorder UI are now implemented.
 
 Agent-control validation: the full suite passed 188 server/integration and 30 client

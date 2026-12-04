@@ -16,10 +16,10 @@ contract. [Compatibility and lifecycle guide](client-contract.md)
 | NAOv5 with NAOqi 2.1 | Speech and contact events, finite head motion, a measured 10 cm SDK walk, Recorder pose/sample capture, and WAV and speech/light sequence cancellation passed. The follow-up candidate recovered autonomy discovery and disabled Life through the public API. | Retest Wanderer with the concurrent motion sampler, time Life in both directions, and repeat sustained camera timing and feed reacquisition. Verify controlled hold and physical stop after IPC loss. |
 | Apple Silicon Docker Desktop | The image targets `linux/amd64`. | Emulation and native callback behaviour remain deferred. |
 
-Discovery continues to report `hardware_verified: false`. Hardware joint
-setpoints, velocity, head tracking, built-in gestures
-and microphone capture remain gated where physical
-acceptance is missing.
+Discovery enables joint setpoints, velocity, head tracking, built-in gestures
+and microphone recording when the robot provides their native services.
+The release still needs physical checks of hold and stop, gesture execution
+and microphone callbacks on both generations. `hardware_verified` remains false.
 Animated speech and installed behaviours run by default when their native services
 are available. Their physical cancellation checks remain outstanding on both robots.
 [Hardware checks](hardware-acceptance.md#animated-speech)

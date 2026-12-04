@@ -1403,7 +1403,7 @@ class Core:
                 if animated_available
                 else animated.get("reason") or "not_connected_or_discovered",
             },
-            "animated_languages": [speech["default_language"]] if animated_available else [],
+            "animated_languages": list(speech.get("languages", [])) if animated_available else [],
             "languages": list(speech.get("languages", [])),
             "voices": list(speech.get("voices", [])),
             "default_language": speech.get("default_language"),
@@ -1491,8 +1491,7 @@ class Core:
         payload = {
             "text": text,
             "animated": animated,
-            "language": body.get("language", speech.get("default_language")),
-            "voice": body.get("voice", speech.get("default_voice")),
+            **{key: body[key] for key in ("language", "voice") if key in body},
             **{name: body.get(name, options["default"]) for name, options in SPEECH_RANGES.items()},
         }
         resources = ["speech.output"]
@@ -1506,10 +1505,6 @@ class Core:
                     {
                         "reason": options["animated"]["reason"],
                     },
-                )
-            if payload["language"] not in options["animated_languages"]:
-                raise BridgeError(
-                    "unsupported", "Animated speech uses the current native language", 422
                 )
             resources.extend(self.expression_resources(ready=ready))
         return FiniteCommand(
@@ -1567,7 +1562,7 @@ class Core:
     def behavior_run(self, session: Session, body: dict[str, Any]) -> dict[str, Any]:
         return self.submit_command(session, self.prepare_behavior(body))
 
-    def prepare_behavior(self, body: dict[str, Any], *, ready: bool = True) -> FiniteCommand:
+    def prepare_behavior(self, body: dict[str, Any]) -> FiniteCommand:
         if self.connection != "connected":
             raise BridgeError("robot_unavailable", "Robot is not connected", 503)
         support = self.behavior_support()
@@ -1581,7 +1576,9 @@ class Core:
         resources = [
             "behaviors.execution",
             "speech.output",
-            *self.expression_resources(ready=ready),
+            "locomotion",
+            *("joint." + joint["name"] for joint in self.info.get("joints", [])),
+            *self.light_resources(),
         ]
         return FiniteCommand(BEHAVIOR_RUN, resources, body)
 
@@ -1590,7 +1587,7 @@ class Core:
             "connection_generation": self.generation,
             "items": gesture_variants(
                 {joint["name"]: joint for joint in self.info.get("joints", [])},
-                self.info.get("gestures_verified", False),
+                self.info.get("gestures_available", False),
                 self.connection == "connected",
             ),
         }
@@ -1611,7 +1608,7 @@ class Core:
         names = variants[side]
         joints = self.info.get("joints", [])
         catalog = {joint["name"]: joint for joint in joints}
-        support = gesture_support(names, catalog, self.info.get("gestures_verified", False), True)
+        support = gesture_support(names, catalog, self.info.get("gestures_available", False), True)
         if support["status"] != "available":
             raise BridgeError("unsupported", "Gesture unavailable", 422, support)
         resources = gesture_resources(names, catalog)

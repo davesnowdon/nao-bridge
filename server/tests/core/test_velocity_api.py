@@ -64,7 +64,7 @@ async def test_ordered_velocity_uses_one_operation_and_expires_without_renewal(r
         ).status_code == 409
 
 
-async def test_invalid_velocity_and_hardware_gate_have_no_native_dispatch(rig):
+async def test_invalid_velocity_and_missing_locomotion_have_no_native_dispatch(rig):
     async with rig() as (client, core, backend):
         _, owner = await new_session(client)
         await core.fresh_state(["joints", "motion"], 250, 1000)
@@ -74,12 +74,12 @@ async def test_invalid_velocity_and_hardware_gate_have_no_native_dispatch(rig):
                 await client.put(VELOCITY, json={**base, **body}, headers=owner)
             ).status_code == 400
         core.info["velocity_control"].update(
-            available=False, reason="hardware_velocity_stop_unverified"
+            available=False, reason="native_locomotion_unavailable"
         )
         reply = await client.put(VELOCITY, json={**base, "x": 0.05}, headers=owner)
         assert reply.status_code == 422 and reply.json()["error"]["code"] == "unsupported"
         features = (await client.get("/api/robot/capabilities")).json()["features"]
-        assert features["motion.velocity"]["reason"] == "hardware_velocity_stop_unverified"
+        assert features["motion.velocity"]["reason"] == "native_locomotion_unavailable"
         assert not backend.calls and not core.resources
 
 

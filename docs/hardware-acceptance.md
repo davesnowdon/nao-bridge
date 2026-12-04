@@ -37,7 +37,7 @@ connected. These readings describe the robot at sample time.
 ### Animated speech
 
 Start the [standard robot container](../README.md#run-with-a-real-nao). Check
-`GET /api/speech/options` for `animated.status` and the current animated language.
+`GET /api/speech/options` for `animated.status` and the available animated languages.
 
 With the robot awake, standing and clear to gesture, run this from the repository
 root. Use an idle robot with spontaneous movement disabled so you can identify
@@ -50,7 +50,9 @@ uv run --project clients/python python scripts/check_animated_speech.py
 Use `--bridge` to select another address. The script checks discovery, speaks
 a short phrase, then waits for you to interrupt a longer one. It checks the
 reported cancellation and asks whether both voice and gesture stopped before
-sending fresh speech. Repeat on each firmware generation.
+sending fresh speech. Use `--voice` with an installed voice or `--language`
+with an installed language to check selection. Listen for the original voice
+on the final phrase after cancellation. Repeat on each firmware generation.
 
 ### Installed behaviour cancellation
 
@@ -66,7 +68,7 @@ The script waits for NAOqi to report the behaviour running and prompts you to
 cancel it. It checks that the bridge confirms the named stop and asks whether
 the physical effects stopped early. Repeat on both robot generations.
 
-### Probing a gated microphone
+### Checking microphone capture
 
 With a freshly booted robot, run the following inside the normal bridge image
 using the same network route as the bridge. Replace the container name and SDK
@@ -90,9 +92,9 @@ took 1.97 seconds for its first preferences call. Compare the cold and warm
 times and check for callback service lookup errors separately. On NAOqi 2.1
 the working on-robot reference uses a broker-registered sound extractor.
 Run the remote probe separately on that firmware to establish whether the
-container can receive callbacks through its qi service. The public microphone
-capability stays gated pending hardware evidence. Before enabling public capture,
-also stop a recording during cold preferences setup and verify another
+container can receive callbacks through its qi service. Also start a public
+microphone recording, download the WAV and listen to it. Stop a second
+recording during cold preferences setup and verify another
 recording can start on the same connection.
 
 ## If the bridge is not running yet

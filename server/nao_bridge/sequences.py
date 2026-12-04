@@ -172,7 +172,7 @@ def prepare(core: Core, kind: str, arguments: dict[str, Any], *, ready: bool) ->
     if kind == "gesture":
         return core.prepare_gesture(arguments, ready=ready)
     if kind == "behavior":
-        return core.prepare_behavior(arguments, ready=ready)
+        return core.prepare_behavior(arguments)
     if kind == "lights":
         return core.prepare_light_transition(arguments)
     return core.prepare_autonomy(arguments)
@@ -222,10 +222,6 @@ async def plan_sequence(core: Core, document: Any) -> SequencePlan:
                     arguments.setdefault("speed", command.payload["move"]["speed"])
                 elif kind == "gesture" and arguments["name"] in ARM_GESTURES:
                     arguments.setdefault("side", "right")
-                elif kind == "say":
-                    for key in ("language", "voice"):
-                        if command.payload[key] is not None:
-                            arguments.setdefault(key, command.payload[key])
             except BridgeError as exc:
                 fail(path, exc)
             duration = command.duration_seconds if command else None

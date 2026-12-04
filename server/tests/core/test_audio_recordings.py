@@ -18,9 +18,9 @@ from nao_bridge_client import (  # noqa: E402
 )
 
 
-async def test_microphone_hardware_gate_explains_rejection_and_preserves_playback(rig, tmp_path):
+async def test_missing_microphone_explains_rejection_and_preserves_playback(rig, tmp_path):
     async with rig(asset_directory=tmp_path) as (client, core, backend):
-        reason = "hardware_microphone_callbacks_unverified"
+        reason = "native_service_unavailable"
         core.info.update(microphone=False, microphone_reason=reason)
         features = (await client.get("/api/robot/capabilities")).json()["features"]
         assert features["recordings.microphone"] == {"status": "unavailable", "reason": reason}

@@ -74,11 +74,10 @@ async def test_animated_speech_reserves_actuators_and_all_motion_stop_reaches_it
         ("Hello", "French", 422),
     ],
 )
-async def test_animated_speech_rejects_native_markup_and_nondefault_languages(
+async def test_animated_speech_rejects_native_markup_and_unknown_languages(
     rig, text, language, expected
 ):
     async with rig() as (client, core, backend):
-        core.info["speech"]["languages"].append("French")
         _, headers = await new_session(client)
         response = await client.post(
             SPEECH, headers=headers, json={"text": text, "language": language, "animated": True}
@@ -87,15 +86,36 @@ async def test_animated_speech_rejects_native_markup_and_nondefault_languages(
         assert not backend.calls
 
 
+async def test_incompatible_installed_speech_options_fail_and_release_resources(rig):
+    async with rig() as (client, core, backend):
+        _, headers = await new_session(client)
+        response = await client.post(
+            SPEECH,
+            headers=headers,
+            json={"text": "Hello", "voice": "fixture-japanese", "language": "English"},
+        )
+        assert response.status_code == 202
+        result = await wait_operation(client, response.json()["id"], headers)
+        assert result["status"] == "failed" and result["error"]["code"] == "unsupported"
+        assert not core.resources and not backend.calls
+
+
 async def test_speech_options_are_typed_and_do_not_require_a_session(socket_rig):
     async with socket_rig() as (url, _, _):
         async with AsyncNao(url) as nao:
             options = await nao.speech.options()
             assert nao.session_id is None
-            assert options.animated_languages == ["English"]
+            assert options.animated_languages == ["English", "Japanese"]
+            assert "fixture-japanese" in options.voices
             assert options.rate.minimum == 0.5 and options.volume.default == 0.5
             await nao.robot.state(include=["motion", "joints"], wait_for_fresh_ms=1000)
-            result = await nao.speech.say("Fixture animated speech", volume=0.25, animated=True)
+            result = await nao.speech.say(
+                "こんにちは",
+                language="Japanese",
+                voice="fixture-japanese",
+                volume=0.25,
+                animated=True,
+            )
             assert result.data.kind == "speech.animated_utterance"
             assert result.data.result["animated"]
 

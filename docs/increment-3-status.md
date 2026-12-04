@@ -15,7 +15,7 @@ The [NAO6 smoke results](hardware-results-nao6-2026-11-29.md) apply to PR #38 at
 | Threshold/hysteresis observations | Shared battery and sonar feed, per-subscription hysteresis, SSE schema and both SDKs implemented | Live source behaviour pending |
 | Camera discovery and still capture | Native adapter, bounded RGB transfer, PNG assets, HTTP and both Python SDKs implemented | NAO6 top-camera still, checksum and odometry metadata passed |
 | Managed face observation | Owned native source, shared HTTP lifecycle, SSE and both Python SDKs implemented | Both firmware generations pending |
-| Owned velocity controls, independent expiry and controlled stop | Agent, private IPC, HTTP lifecycle, raw conformance and both Python SDKs implemented | Native hardware remains gated pending measured stop and expiry |
+| Owned velocity controls, independent expiry and controlled stop | Agent, private IPC, HTTP lifecycle, raw conformance and both Python SDKs implemented | Physical stop and expiry measurements pending |
 | Public-API Wanderer reference application | Terminal app with bounded steps, local map/path, stop handling, reconnect and timestamped photos | NAO6 sonar and still photo exercised in Wanderer. The physical walking check used the public SDK directly |
 
 The passive adapter discovers native memory keys once per connection, then adds
@@ -123,7 +123,7 @@ planar target in m/s and rad/s. Expiry and authority loss request a controlled
 `stopMove` and confirm native inactivity. If an update is still in flight, the
 urgent stop leaves the outcome unknown. The agent attempts another stop on that
 same connection after the write settles. The old control ID remains closed.
-The production driver keeps its velocity acceptance gate false.
+Native discovery now exposes velocity when locomotion and its stop service are available.
 
 The pinned SDK fixture verified ordered updates, expiry and scoped stop with
 four ordinary command workers occupied. A separate agent watchdog check
@@ -167,5 +167,4 @@ Expected results and client decisions are in the
 The physical exit gate remains open for NAO6 and NAOv5, including repeated
 stop measurements, sonar and bumper behaviour while moving, odometry origin
 changes, camera/face concurrency and source cleanup. Revisit producer recovery
-after reconnect once native unsubscribe and ownership can be verified. Velocity
-operation stays disabled on physical hardware.
+after reconnect once native unsubscribe and ownership can be verified. Native velocity uses the discovered locomotion service.

@@ -31,7 +31,7 @@ class Job(object):
 
 
 class FaceTracker(object):
-    def __init__(self, session, verified, require_stiff, hold):
+    def __init__(self, session, head_control_available, require_stiff, hold):
         self.service = None
         self.require_stiff = require_stiff
         self.hold = hold
@@ -43,8 +43,8 @@ class FaceTracker(object):
         except Exception:
             return
         if self.service is not None:
-            self.catalog.update(available=bool(verified),
-                                reason=None if verified else "hardware_tracker_stop_unverified")
+            self.catalog.update(available=bool(head_control_available),
+                                reason=None if head_control_available else "native_head_control_unavailable")
 
     def names(self):
         values = self.call("getRegisteredTargets")

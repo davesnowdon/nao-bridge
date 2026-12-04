@@ -96,6 +96,8 @@ class Backend(Protocol):
 class FakeBackend:
     """Deterministic service double behind the production core, never a physical robot."""
 
+    speech_voices = {"default": "English", "fixture-japanese": "Japanese"}
+
     def __init__(self, duration: float = 0.1) -> None:
         self.instance: str | None = uuid.uuid4().hex
         self.duration = duration
@@ -297,8 +299,8 @@ class FakeBackend:
                         "activity_events": connected,
                         "available": connected,
                         "cancellable": True,
-                        "languages": ["English"],
-                        "voices": ["default"],
+                        "languages": list(dict.fromkeys(self.speech_voices.values())),
+                        "voices": list(self.speech_voices),
                         "default_language": "English",
                         "default_voice": "default",
                         "animated": {"available": True, "reason": None},
@@ -307,7 +309,7 @@ class FakeBackend:
                     "touch_events": list(self.touch) if connected else [],
                     "sensor_catalog": copy.deepcopy(self.sensor_catalog),
                     "joints": self.joints,
-                    "gestures_verified": connected,
+                    "gestures_available": connected,
                     "chains": self.chains,
                     "postures": ["StandInit", "Sit", "Crouch"],
                     "autonomy": self.autonomy_catalog,
@@ -483,6 +485,14 @@ class FakeBackend:
     async def speak(
         self, operation_id: str, session_id: str, payload: dict[str, Any]
     ) -> dict[str, Any]:
+        if (
+            "voice" in payload
+            and "language" in payload
+            and self.speech_voices.get(payload["voice"]) != payload["language"]
+        ):
+            raise BridgeError(
+                "unsupported", "Requested speech voice and language are incompatible", 422
+            )
         animated = payload.get("animated", False)
         result = await self._execute(
             operation_id, session_id, payload, "animated_speech" if animated else "speech"

@@ -336,8 +336,8 @@ clients use the same route. See the [client lifecycle](../clients/python/README.
 ## Velocity control
 
 Check `features["motion.velocity"]` and the `velocity_control` capability
-metadata. This feature is available in the software fixtures. Physical robots
-report `hardware_velocity_stop_unverified` until measured acceptance passes.
+metadata. The native driver advertises velocity when it discovers locomotion
+and the independent stop connection.
 
 ```http
 PUT /api/motion/velocity
@@ -393,8 +393,8 @@ Four ordinary native operations can be active at once, including unknown outcome
 that still own resources. Admission rejects excess work instead of accumulating
 stale commands. Disjoint motion and speech can run concurrently. Targeted cancel,
 session cleanup and priority stop attempt native interruption; uncertainty retains
-quarantine. None of these paths removes stiffness. This is not a verified
-controlled-hold implementation; interactive setpoints remain unavailable.
+quarantine. These paths preserve stiffness. [Joint controls](#interactive-joint-controls)
+use measured targets on expiry and read back the commanded angles.
 
 Python supplies `motion.move_joints(...)`, `.head(yaw=..., pitch=...)`,
 `.hand("left", openness=...)`, and `.play(trajectory)`. Head angles are radians and
@@ -428,8 +428,8 @@ dispatch. A completed operation reports the planned trajectory duration.
 
 Cancellation requests scoped joint stop and checks that the interpolation
 has ended. The robot can stop at an intermediate pose. An unconfirmed stop
-retains the joint resources. Physical gesture execution stays gated pending
-hardware acceptance.
+retains the joint resources. Check the gesture catalogue for the available sides
+and joints on this robot.
 
 ### Replacing a finite move
 
@@ -478,8 +478,10 @@ SSE sampling subscriptions and use the shared producer.
 {"settings":{"life_state":"disabled","basic_awareness":false,"breathing":false}}
 ```
 
-The allowed life targets are `disabled` and `solitary`; observed states also include
-`interactive` and `safeguard`. A native safeguard state cannot be overridden.
+NAOqi accepts `disabled` and `solitary` as direct Life targets. NAOqi enters
+`interactive` when it focuses an interactive activity and enters `safeguard`
+when the robot detects a critical condition. Both appear in observations.
+[NAOqi Life states](https://fileadmin.cs.lth.se/robot/nao/doc/naoqi/core/autonomouslife_advanced.html)
 Discovered ability settings are `basic_awareness`, `background_movement`,
 `listening_movement`, `speaking_movement` and `autonomous_blinking`. `breathing` and
 `idle_posture` control Body animations. On older firmware without ability controls,
@@ -601,9 +603,11 @@ Both Python clients offer `lights.groups()`, `lights.state()`, and
 `GET /speech/options` reports available languages and voices, defaults,
 volume and rate bounds, plus availability of animated speech for the current
 connection generation. Both Python clients expose this as `speech.options()`
-without creating a session. The native backend currently exposes the discovered
-default voice. It can speak in the reported plain-speech languages with local
-volume and rate controls.
+without creating a session. Use an installed voice name from `voices` for one
+utterance, for example `nao.speech.say(text, voice=voice_name)`. A voice
+selects its own language. If you supply both fields they must agree. For
+animated speech you can also select a language alone. The agent restores
+the previous voice after a temporary change, including on cancellation.
 
 `POST /speech/utterances` defaults to plain speech, volume `0.5`, rate `1.0`,
 and the discovered language and voice. Volume ranges from 0 to 1. Rate ranges
@@ -673,7 +677,7 @@ catalogue again before relying on the running list.
 When execution is available, send `{"name": "installed-package/behavior"}`
 to `POST /behaviors/runs` with an active session. The agent rechecks the
 installation and refuses to take over a behaviour already running on the
-robot. Runs require fresh awake and stiff motion state. The
+robot. Each installed behaviour manages its own motion requirements. The
 `behavior.run` Operation reserves behaviour execution, speech output,
 locomotion and all discovered joint and light resources. Policies that
 pause vocabulary listening during output also apply to an installed behaviour.
@@ -1168,9 +1172,8 @@ robot stop request teardown.
 The agent requires the native tracker to be idle in Head mode with no arm
 effector. It creates its own face registration and removes it during teardown.
 Confirmed stop reports a fresh measured head hold when tracking ran.
-Unconfirmed cleanup keeps the head joints quarantined. The pinned fixture
-enables tracking for software verification. Physical robot capability remains
-disabled pending hardware acceptance.
+Unconfirmed cleanup keeps the head joints quarantined. Discovery checks
+for the native tracker and the motion services needed for a head hold.
 
 ## Camera video recording
 
@@ -1219,11 +1222,9 @@ recording ownership and close rules. Both Python clients expose
 ## Microphone recording
 
 Check `recordings.microphone` in capabilities. It requires a discovered audio
-device and enabled asset storage. Physical robots currently report
-`hardware_microphone_callbacks_unverified` when the audio device is discovered.
-The fake backend and the pinned SDK fixture support capture. Speaker playback
-has a separate capability. Create an available recording through the same
-session-owned endpoint.
+device and enabled asset storage. The robot must be able to send audio callbacks
+to the bridge. Setup, missing audio or unconfirmed cleanup can fail a recording.
+Speaker playback has a separate capability.
 
 ```json
 {"source":{"kind":"microphone"},"duration":5,"max_bytes":262144}
