@@ -1,3 +1,4 @@
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -35,9 +36,11 @@ class Threshold:
         max_gap_ms: float,
     ) -> dict[str, Any] | None:
         sensor = self.configuration["sensor"]
+        temperature = sensor.endswith(".temperature")
         sensors, sampled = group["value"], group["sampled_bridge_time_ms"]
         if group["quality"] != "fresh" or sensors is None or sampled is None:
-            self.reset()
+            if not temperature:
+                self.reset()
             return None
 
         if sensor in SONAR_IDS:
@@ -45,6 +48,11 @@ class Threshold:
             value, quality = reading.get("value"), reading.get("quality")
             valid = quality in {"measured", "estimated"} and source is not None
             bounds = (0.2, 5)
+        elif temperature:
+            reading = sensors.get("readings", {}).get(sensor, {})
+            value, quality = reading.get("value"), "measured"
+            valid, source = reading.get("reason") is None, None
+            bounds = (-math.inf, math.inf)
         else:
             value, quality = sensors.get("battery", {}).get("charge"), "measured"
             valid, source = True, None
@@ -52,17 +60,21 @@ class Threshold:
         if (
             not valid
             or type(value) not in (int, float)
+            or not math.isfinite(value)
             or not bounds[0] <= value <= bounds[1]
             or sensor in SONAR_IDS
             and value == 5
         ):
-            self.reset()
+            if not temperature:
+                self.reset()
             return None
 
         if self.sampled is not None and sampled <= self.sampled:
             return None
         previous = self.active
-        if self.source != source or self.sampled is None or sampled - self.sampled > max_gap_ms:
+        if not temperature and (
+            self.source != source or self.sampled is None or sampled - self.sampled > max_gap_ms
+        ):
             previous = None
         enter, exit = self.configuration["enter"], self.configuration["exit"]
         below = self.configuration["direction"] == "below"

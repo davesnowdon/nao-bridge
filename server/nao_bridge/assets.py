@@ -27,6 +27,7 @@ from .wav import UPLOAD_KIND, seal_pcm
 ASSET_ID = re.compile(r"^[0-9a-f]{32}$")
 LOG = logging.getLogger(__name__)
 STILL_IMAGE = "camera.image"
+VIDEO_ASSET = "camera.video"
 
 
 def timestamp(value: float) -> str:
@@ -165,6 +166,9 @@ class AssetStore:
                         file.flush()
                         os.fsync(file.fileno())
                 size, digest = self._digest(content)
+                if not size and record["asset"]["kind"] == VIDEO_ASSET:
+                    self._remove(aid)
+                    continue
                 if size > record["reserved_bytes"]:
                     raise ValueError("Recovered asset exceeds its reservation: " + aid)
                 record["asset"].update(
@@ -396,10 +400,13 @@ class AssetStore:
             if aid in self.writers or self.readers.get(aid):
                 raise BridgeError("resource_busy", "Asset is active or referenced", 409)
             self.get(aid)
-            record = {**self.records[aid], "state": "deleting"}
-            self._manifest(aid, record)
-            self.records[aid] = record
-            self._remove(aid)
+            self._delete(aid)
+
+    def _delete(self, aid: str) -> None:
+        record = {**self.records[aid], "state": "deleting"}
+        self._manifest(aid, record)
+        self.records[aid] = record
+        self._remove(aid)
 
     def sweep(self, only: set[str] | None = None) -> None:
         with self.lock:
@@ -458,6 +465,15 @@ class AssetWriter:
             except OSError:
                 self.failed = True
                 raise
+
+    def discard(self) -> None:
+        with self.store.lock:
+            self.store._open()
+            if self.store.writers.get(self.id) is not self:
+                raise RuntimeError("Asset writer is no longer active")
+            self.file.close()
+            self.store._delete(self.id)
+            del self.store.writers[self.id]
 
     def finalize(
         self,

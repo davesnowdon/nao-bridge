@@ -916,6 +916,7 @@ def create_app(settings: Settings | None = None, backend: Backend | None = None)
                     else core.capabilities()["features"][name]
                     if name
                     in {
+                        "speech.activity",
                         "motion.posture_changed",
                         "motion.fall_changed",
                         "behavior.changed",

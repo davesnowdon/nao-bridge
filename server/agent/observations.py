@@ -5,6 +5,7 @@ import json
 import math
 import numbers
 import os
+import threading
 
 
 BATTERY_KEY = "BatteryChargeChanged"
@@ -81,6 +82,64 @@ class PassiveSensors(object):
                 reason = None if valid else "missing_or_invalid_reading"
             result[item["id"]] = {"value": value, "reason": reason}
         return result
+
+
+class SpeechActivity(object):
+    events = ("ALTextToSpeech/TextStarted", "ALTextToSpeech/TextDone", "ALTextToSpeech/TextInterrupted")
+
+    def __init__(self, memory, call, observe):
+        self.lock = threading.RLock()
+        self.links = []
+        self.enabled = False
+        self.future = None
+        self.state = {"revision": 0, "active": False, "source": "external_or_unknown"}
+        self.observe = observe
+        try:
+            names = call(memory, "getEventList")
+            if not all(event in names for event in self.events):
+                return
+            for event in self.events:
+                subscriber = call(memory, "subscriber", event)
+                callback = self.callback(event)
+                self.links.append((subscriber, subscriber.signal.connect(callback), callback))
+            self.enabled = True
+        except Exception:
+            self.close()
+
+    def dispatch(self, method, *args):
+        with self.lock:
+            self.future = method(*args, _async=True)
+            return self.future
+
+    def callback(self, event):
+        def changed(value):
+            with self.lock:
+                if not self.enabled or (event != self.events[2] and value != 1):
+                    return
+                active = event == self.events[0]
+                if active == self.state["active"]:
+                    return
+                if active:
+                    ours = self.future is not None and not self.future.isFinished()
+                    self.state["source"] = "bridge_possible" if ours else "external_or_unknown"
+                self.state.update(active=active, revision=self.state["revision"] + 1)
+                self.observe("speech.activity", dict(self.state))
+        return changed
+
+    def snapshot(self):
+        with self.lock:
+            return dict(self.state) if self.enabled else None
+
+    def close(self):
+        with self.lock:
+            self.enabled = False
+            self.future = None
+        for subscriber, link, _ in self.links:
+            try:
+                subscriber.signal.disconnect(link)
+            except Exception:
+                pass
+        self.links = []
 
 
 class MotionEvents(object):

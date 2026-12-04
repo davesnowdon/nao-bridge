@@ -278,3 +278,49 @@ async def test_subscription_rate_downgrade_is_explicit(rig):
         )
         assert response.status_code == 201, response.text
         assert response.json()["samples"][0]["rate_hz"] == 10
+
+
+def test_native_speech_edges_partial_discovery_and_late_callbacks(observations):
+    events = observations.SpeechActivity.events
+    partial = Memory(events, failed=[events[-1]])
+    observer = observations.SpeechActivity(partial, native_call, None)
+    assert not observer.enabled and partial.disconnected == list(events[:2])
+
+    seen = []
+    memory = Memory(events)
+    observer = observations.SpeechActivity(memory, native_call, lambda _, data: seen.append(data))
+    start, done, interrupted = [memory.callbacks[event] for event in events]
+    start(1)
+    start(1)
+    done(0)
+    interrupted(0)
+    observer.dispatch(lambda **_: SimpleNamespace(isFinished=lambda: False))
+    start(1)
+    done(1)
+    assert [(event["active"], event["source"]) for event in seen] == [
+        (True, "external_or_unknown"),
+        (False, "external_or_unknown"),
+        (True, "bridge_possible"),
+        (False, "bridge_possible"),
+    ]
+    assert observer.snapshot()["revision"] == 4
+    observer.close()
+    start(1)
+    assert len(seen) == 4 and observer.snapshot() is None
+
+
+async def test_life_history_distinguishes_boot_readings_and_clears_on_reconnect(rig):
+    async with rig() as (_, core, backend):
+        backend.samples_task.cancel()
+        await asyncio.gather(backend.samples_task, return_exceptions=True)
+        await backend.connection(False)
+        await backend.connection(True)
+        for state in [None, "disabled", "disabled", "solitary"]:
+            await core.backend_event(
+                "sample", {"groups": {"autonomy": {"settings": {"life_state": state}}}}
+            )
+        rows = (await core.diagnostics())["life_observations"]
+        assert [r["state"] for r in rows] == [None, "disabled", "solitary"]
+        assert all(r["sampled_bridge_time_ms"] >= 0 for r in rows)
+        await backend.connection(False)
+        assert (await core.diagnostics())["life_observations"] == []

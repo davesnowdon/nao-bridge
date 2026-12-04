@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from .asset_http import AssetHTTP
-from .assets import AssetStore, AssetWriter
+from .assets import VIDEO_ASSET, AssetStore, AssetWriter
 from .avi import AviMuxer
 from .camera_previews import camera_config
 from .errors import BackendUnknown, BridgeError
@@ -80,6 +80,10 @@ class Capture:
     first_frame_ms: float | None = None
     last_frame_ms: float | None = None
     last_sequence: int | None = None
+    received_camera_frames: int = 0
+    timestamped_camera_frames: int = 0
+    skipped_camera_sequences: int = 0
+    writer_overflows: int = 0
 
 
 class Recordings:
@@ -282,7 +286,11 @@ class Recordings:
             with item.lock:
                 if item.stopped:
                     continue
+                item.received_camera_frames += 1
+                if frame.get("source_time") is not None:
+                    item.timestamped_camera_frames += 1
                 if item.last_frame_ms is not None and item.last_sequence is not None:
+                    item.skipped_camera_sequences += max(0, sequence - item.last_sequence - 1)
                     missing = max(
                         0,
                         sequence - item.last_sequence - 1,
@@ -299,6 +307,7 @@ class Recordings:
                     len(item.queue) >= settings.recording_queue_count
                     or item.queued_bytes + len(jpeg) > settings.recording_queue_bytes
                 ):
+                    item.writer_overflows += 1
                     self.add_gap(item, "writer_overflow", moment, moment, 1)
                     continue
                 item.queue.append(jpeg)
@@ -339,6 +348,13 @@ class Recordings:
             item.queued_bytes += len(pcm)
             item.wake.set()
 
+    def cleanup_timeout(self, item: Capture) -> float:
+        timeout = self.core.settings.backend_timeout_seconds
+        if item.microphone_feed is not None and item.first_frame_ms is None:
+            # Cold setClientPreferences can still be in flight (agent timeout 3500 ms).
+            return timeout + 3.5
+        return timeout
+
     async def run_microphone(self, item: Capture, feed: MicrophoneFeed) -> None:
         operation_id, sid = item.public["operation_id"], item.public["session_id"]
         if feed.ending.is_set():
@@ -377,7 +393,7 @@ class Recordings:
             LOG.warning("Microphone acquisition failed", exc_info=True)
         finally:
             try:
-                async with asyncio.timeout(self.core.settings.backend_timeout_seconds):
+                async with asyncio.timeout(self.cleanup_timeout(item)):
                     if not native.done() and feed.generation == self.core.generation:
                         try:
                             await self.core.backend.stop(operation_id=operation_id, session_id=sid)
@@ -564,7 +580,7 @@ class Recordings:
         pending = [item for item in selected if not item.done.is_set()]
         if pending:
             try:
-                async with asyncio.timeout(self.core.settings.backend_timeout_seconds):
+                async with asyncio.timeout(max(self.cleanup_timeout(item) for item in pending)):
                     await asyncio.gather(*(item.done.wait() for item in pending))
             except TimeoutError:
                 pass
@@ -698,7 +714,7 @@ class Recordings:
         try:
             assert self.store is not None
             writer = self.store.begin(
-                kind="camera.video",
+                kind=VIDEO_ASSET,
                 content_type="video/x-msvideo",
                 max_bytes=item.public["max_bytes"],
                 metadata=item.header,
@@ -734,24 +750,30 @@ class Recordings:
             )
             LOG.warning("Video recording failed: %s", exc)
         try:
-            if muxer is not None and not muxer.close() and error is None:
-                error = BridgeError("video_mux_failed", "AVI could not be finalized", 503)
+            muxed = muxer is not None and muxer.close()
             frame_count = muxer.frames if muxer else 0
             with item.lock:
                 if error is None:
                     error = item.error
-                if error is None and item.had_gap:
-                    error = BridgeError("recording_gaps", "Video contains missing frames", 503)
                 if error is None and not frame_count:
                     error = BridgeError("camera_frame_unavailable", "Video captured no frames", 503)
+                if error is None and not muxed:
+                    error = BridgeError("video_mux_failed", "AVI could not be finalized", 503)
+                if error is None and item.had_gap:
+                    error = BridgeError("recording_gaps", "Video contains missing frames", 503)
                 gap = copy.deepcopy(item.gap)
                 if gap:
                     gap["dropped_frames"] = gap.pop("dropped_samples")
                 metadata = {
                     "frame_count": frame_count,
+                    "muxer_finalized": muxed,
                     "dropped_frames": item.dropped
                     + len(item.queue)
                     + int(error is not None and error.code == "recording_size_limit"),
+                    "received_frames": item.received_camera_frames,
+                    "timestamped_frames": item.timestamped_camera_frames,
+                    "skipped_feed_sequences": item.skipped_camera_sequences,
+                    "writer_overflow_frames": item.writer_overflows,
                     "first_acquired_frame_bridge_time_ms": item.first_frame_ms,
                     "last_acquired_frame_bridge_time_ms": item.last_frame_ms,
                     "gap": gap,
@@ -759,7 +781,9 @@ class Recordings:
                 item.queue.clear()
                 item.queued_bytes = 0
                 item.stopped = True
-            if writer is not None:
+            if writer is not None and not frame_count:
+                writer.discard()
+            elif writer is not None:
                 asset = writer.finalize(
                     error=error.payload() if error else None,
                     finalized_metadata=metadata,

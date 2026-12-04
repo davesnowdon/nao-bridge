@@ -132,6 +132,13 @@ read affects its group; completed groups continue updating the shared cache.
 In-flight readings from a previous connection are discarded. Native service-side
 serialisation can still affect observed rates and must be measured on hardware.
 
+`GET /api/robot/diagnostics` includes the last observed `speech_activity`,
+or null before the first edge on this connection. It also reports the hottest
+joint from valid readings in a fresh sample. An unavailable reading set gives null.
+`life_observations` retains the last 32 changes in sampled Life state for this
+connection, including unavailable readings. Times use the bridge monotonic
+clock in milliseconds. An early disabled reading can precede Life starting.
+
 ## Finite walking and odometry
 
 Check `features["motion.moves"]` and `locomotion` in robot capabilities.
@@ -726,8 +733,7 @@ Before speech starts, the recogniser confirms its pause. It resumes after known
 speech completion/cancellation except for manually paused listeners. Unknown speech
 keeps suppression in effect across agent restart until confirmed stop or explicit
 fenced recovery. Opt-out permits recognition during bridge output. Uncertain
-suppression prevents speech dispatch and quarantines recognition. The same policy
-is planned for audio playback when that later domain is implemented.
+suppression prevents speech dispatch and quarantines recognition. WAV playback also uses output suppression.
 
 Session expiry/close stops owned listeners; priority stop stops all listeners and
 active output. Recognition cleanup has a dedicated bounded worker. Actuator stop
@@ -741,6 +747,18 @@ restart the agent before release. Native applications/ALDialog can interfere wit
 the global recogniser; the bridge refuses observed existing activity and does not
 stop other applications or change autonomous-life/expression settings implicitly.
 Python listener handles are still being added; the HTTP/SSE contract is implemented.
+
+### Native speech activity
+
+Subscribe to `speech.activity` to observe native TTS. Check the entry in
+`GET /api/events/types` for support. Data contains `active` and `source`.
+`bridge_possible` means a bridge speech call was in flight at the observed
+start. `external_or_unknown` includes system announcements. Completion and
+interruption both close the interval. NAOqi supplies no speaker text here.
+Listeners with `pause_during_output` enabled suppress vocabulary matches
+during an observed interval. A listener paused by external or unidentified
+speech reports `reason: "native_speech"`. Set `pause_during_output` to false
+to keep listening.
 
 ## Session, command, outcome and cancellation
 
@@ -890,8 +908,11 @@ request. A rule automatically subscribes to `sensor.threshold_changed`.
 ```
 
 The response includes each accepted rule and its opaque `id`. Up to eight rules
-are allowed. Sources are `sonar.left`, `sonar.right` in metres and
-`battery.charge` in percent. A `below` rule enters at or below `enter` and
+are allowed. Sources include sonar in metres, battery charge in percent and
+available `joint.<name>.temperature` sensors in degrees Celsius. Discover joint
+IDs with `GET /api/sensors`. For example, an application can request
+`{"sensor":"joint.HeadYaw.temperature","direction":"above","enter":70,"exit":60}`.
+Applications choose the thresholds and the response to a crossing. A `below` rule enters at or below `enter` and
 exits at or above `exit`. An `above` rule reverses both comparisons.
 The two thresholds must leave a nonzero band. When a reading stays in that band,
 the preceding state is retained. The subscription filters also apply to these
@@ -907,9 +928,14 @@ sample rate. A rule does not activate sonar. Start an owned
 [sonar observer](#managed-sonar) when measurements are needed.
 The initial state sample includes sensors. The first usable sample establishes
 the baseline without an event. It starts inactive unless the reading meets the
-enter condition. Missing or stale readings, a new sonar producer, a stream gap
-or a sampling gap beyond two sample intervals (at least 250 ms) reset the
-baseline. Inspect fresh sensor state at startup and after gaps. Threshold events
+enter condition. Joint temperature rules retain their last known state across
+missing, stale or delayed readings on the same stream. The next fresh reading
+can report a change with its own sample time. A crossing that reverses entirely
+between observations cannot be detected. Battery and sonar rules clear their
+baseline after an invalid reading or a sampling gap beyond two sample intervals
+(at least 250 ms). A new sonar producer also resets its baseline. Reattaching
+a stream establishes a new baseline for every rule. Inspect fresh sensor
+state at startup and after reattachment. Threshold events
 do not replace the robot's native safeguards.
 
 ## Priority stop and explicit recovery
@@ -1159,14 +1185,26 @@ The recording follows the same `starting`, `recording`, `stopping`,
 `recording.camera` operation. A finalised `camera.video` asset uses
 `video/x-msvideo` and supports checksum verification and byte ranges.
 The asset metadata includes frame count, dropped frames, acquisition
-times in the bridge clock and an aggregate gap summary. AVI plays the
-retained frames at the selected constant rate. The metadata preserves
-loss information when playback duration is shorter than acquisition time.
+times in the bridge clock and an aggregate gap summary. The
+`muxer_finalized` flag reports whether FFmpeg closed the AVI cleanly.
+A partial file with this flag set to `false` may lack a complete index.
+AVI plays the retained frames at the selected constant rate. The metadata
+preserves loss information when playback duration is shorter than acquisition time.
+
+Compare `received_frames` (feed frames that reached this recording),
+`timestamped_frames` (received frames carrying a native timestamp),
+`skipped_feed_sequences` (published sequence numbers missed between received
+frames), `writer_overflow_frames` (received frames lost to the bounded queue)
+and `frame_count` (frames written to the AVI file). The bridge filters consecutive duplicate
+native timestamps. With no source timestamp it cannot confirm a new exposure.
+A long acquisition interval can increase the estimated `dropped_frames`
+even when the sequence numbers are consecutive.
 
 The duration limit starts at recording admission. A byte-limit or frame-gap
 failure keeps the frames already captured as a partial asset when the muxer
-can finalise them. A process crash can also leave a partial asset whose AVI
-index or trailer is incomplete. A cancelled recording follows the existing
+can finalise them. If the muxer receives no frames, the recording reports a
+failure with `asset_id: null`. A process crash can also leave a partial asset
+with an incomplete AVI index or trailer. A cancelled recording follows the existing
 recording ownership and close rules. Both Python clients expose
 `nao.recordings.camera(duration=..., frame_rate=...)`.
 

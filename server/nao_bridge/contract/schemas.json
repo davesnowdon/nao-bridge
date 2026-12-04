@@ -1460,6 +1460,53 @@
         "backend": {
           "type": "object",
           "additionalProperties": true
+        },
+        "speech_activity": {
+          "anyOf": [
+            { "$ref": "#/$defs/SpeechActivity" },
+            { "type": "null" }
+          ]
+        },
+        "hottest_joint": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "joint": {
+              "type": "string"
+            },
+            "temperature_c": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "joint",
+            "temperature_c"
+          ]
+        },
+        "life_observations": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sampled_bridge_time_ms": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "state",
+              "sampled_bridge_time_ms"
+            ]
+          }
         }
       },
       "required": [
@@ -2426,6 +2473,25 @@
       ],
       "additionalProperties": true
     },
+    "SpeechActivity": {
+      "type": "object",
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "source": {
+          "enum": [
+            "bridge_possible",
+            "external_or_unknown"
+          ]
+        }
+      },
+      "required": [
+        "active",
+        "source"
+      ],
+      "additionalProperties": true
+    },
     "SpeechRecognized": {
       "type": "object",
       "properties": {
@@ -3353,194 +3419,321 @@
       "additionalProperties": true
     },
     "ThresholdRule": {
-      "type": "object",
-      "properties": {
-        "sensor": {
-          "enum": [
-            "battery.charge",
-            "sonar.left",
-            "sonar.right"
-          ]
+      "if": {
+        "properties": {
+          "sensor": {
+            "enum": [
+              "battery.charge",
+              "sonar.left",
+              "sonar.right"
+            ]
+          }
         },
-        "direction": {
-          "enum": [
-            "below",
-            "above"
-          ]
-        },
-        "enter": {
-          "type": "number"
-        },
-        "exit": {
-          "type": "number"
-        }
+        "required": [
+          "sensor"
+        ]
       },
-      "required": [
-        "sensor",
-        "direction",
-        "enter",
-        "exit"
-      ],
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "sensor": {
-                "const": "battery.charge"
-              }
-            },
-            "required": [
-              "sensor"
+      "then": {
+        "type": "object",
+        "properties": {
+          "sensor": {
+            "enum": [
+              "battery.charge",
+              "sonar.left",
+              "sonar.right"
             ]
           },
-          "then": {
-            "properties": {
-              "enter": {
-                "minimum": 0,
-                "maximum": 100
-              },
-              "exit": {
-                "minimum": 0,
-                "maximum": 100
-              }
-            }
+          "direction": {
+            "enum": [
+              "below",
+              "above"
+            ]
           },
-          "else": {
-            "properties": {
-              "enter": {
-                "minimum": 0.2,
-                "exclusiveMaximum": 5
+          "enter": {
+            "type": "number"
+          },
+          "exit": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "sensor",
+          "direction",
+          "enter",
+          "exit"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "sensor": {
+                  "const": "battery.charge"
+                }
               },
-              "exit": {
-                "minimum": 0.2,
-                "exclusiveMaximum": 5
+              "required": [
+                "sensor"
+              ]
+            },
+            "then": {
+              "properties": {
+                "enter": {
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "exit": {
+                  "minimum": 0,
+                  "maximum": 100
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "enter": {
+                  "minimum": 0.2,
+                  "exclusiveMaximum": 5
+                },
+                "exit": {
+                  "minimum": 0.2,
+                  "exclusiveMaximum": 5
+                }
               }
             }
           }
-        }
-      ],
-      "additionalProperties": false
+        ],
+        "additionalProperties": false
+      },
+      "else": {
+        "type": "object",
+        "properties": {
+          "sensor": {
+            "type": "string",
+            "pattern": "^joint\\.[A-Za-z][A-Za-z0-9_]*\\.temperature$",
+            "maxLength": 128
+          },
+          "direction": {
+            "enum": [
+              "below",
+              "above"
+            ]
+          },
+          "enter": {
+            "type": "number"
+          },
+          "exit": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "sensor",
+          "direction",
+          "enter",
+          "exit"
+        ],
+        "additionalProperties": false
+      }
     },
     "AcceptedThreshold": {
-      "type": "object",
-      "properties": {
-        "sensor": {
-          "enum": [
-            "battery.charge",
-            "sonar.left",
-            "sonar.right"
-          ]
-        },
-        "direction": {
-          "enum": [
-            "below",
-            "above"
-          ]
-        },
-        "enter": {
-          "type": "number"
-        },
-        "exit": {
-          "type": "number"
-        },
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[A-Za-z0-9_-]+$"
-        }
-      },
-      "required": [
-        "sensor",
-        "direction",
-        "enter",
-        "exit",
-        "id"
-      ],
-      "allOf": [
+      "anyOf": [
         {
-          "if": {
-            "properties": {
-              "sensor": {
-                "const": "battery.charge"
-              }
+          "type": "object",
+          "properties": {
+            "sensor": {
+              "enum": [
+                "battery.charge",
+                "sonar.left",
+                "sonar.right"
+              ]
             },
-            "required": [
-              "sensor"
-            ]
-          },
-          "then": {
-            "properties": {
-              "enter": {
-                "minimum": 0,
-                "maximum": 100
-              },
-              "exit": {
-                "minimum": 0,
-                "maximum": 100
-              }
+            "direction": {
+              "enum": [
+                "below",
+                "above"
+              ]
+            },
+            "enter": {
+              "type": "number"
+            },
+            "exit": {
+              "type": "number"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$"
             }
           },
-          "else": {
-            "properties": {
-              "enter": {
-                "minimum": 0.2,
-                "exclusiveMaximum": 5
+          "required": [
+            "sensor",
+            "direction",
+            "enter",
+            "exit",
+            "id"
+          ],
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "sensor": {
+                    "const": "battery.charge"
+                  }
+                },
+                "required": [
+                  "sensor"
+                ]
               },
-              "exit": {
-                "minimum": 0.2,
-                "exclusiveMaximum": 5
+              "then": {
+                "properties": {
+                  "enter": {
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "exit": {
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                }
+              },
+              "else": {
+                "properties": {
+                  "enter": {
+                    "minimum": 0.2,
+                    "exclusiveMaximum": 5
+                  },
+                  "exit": {
+                    "minimum": 0.2,
+                    "exclusiveMaximum": 5
+                  }
+                }
               }
             }
-          }
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "sensor": {
+              "type": "string",
+              "pattern": "^joint\\.[A-Za-z][A-Za-z0-9_]*\\.temperature$",
+              "maxLength": 128
+            },
+            "direction": {
+              "enum": [
+                "below",
+                "above"
+              ]
+            },
+            "enter": {
+              "type": "number"
+            },
+            "exit": {
+              "type": "number"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            }
+          },
+          "required": [
+            "sensor",
+            "direction",
+            "enter",
+            "exit",
+            "id"
+          ],
+          "additionalProperties": true
         }
-      ],
-      "additionalProperties": true
+      ]
     },
     "SensorThresholdChanged": {
-      "type": "object",
-      "properties": {
-        "threshold_id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[A-Za-z0-9_-]+$"
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "threshold_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "sensor": {
+              "enum": [
+                "battery.charge",
+                "sonar.left",
+                "sonar.right"
+              ]
+            },
+            "active": {
+              "type": "boolean"
+            },
+            "value": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "quality": {
+              "enum": [
+                "measured",
+                "estimated"
+              ]
+            },
+            "sampled_bridge_time_ms": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "threshold_id",
+            "sensor",
+            "active",
+            "value",
+            "quality",
+            "sampled_bridge_time_ms"
+          ],
+          "additionalProperties": true
         },
-        "sensor": {
-          "enum": [
-            "battery.charge",
-            "sonar.left",
-            "sonar.right"
-          ]
-        },
-        "active": {
-          "type": "boolean"
-        },
-        "value": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 100
-        },
-        "quality": {
-          "enum": [
-            "measured",
-            "estimated"
-          ]
-        },
-        "sampled_bridge_time_ms": {
-          "type": "number",
-          "minimum": 0
+        {
+          "type": "object",
+          "properties": {
+            "threshold_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "sensor": {
+              "type": "string",
+              "pattern": "^joint\\.[A-Za-z][A-Za-z0-9_]*\\.temperature$",
+              "maxLength": 128
+            },
+            "active": {
+              "type": "boolean"
+            },
+            "value": {
+              "type": "number"
+            },
+            "quality": {
+              "const": "measured"
+            },
+            "sampled_bridge_time_ms": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "threshold_id",
+            "sensor",
+            "active",
+            "value",
+            "quality",
+            "sampled_bridge_time_ms"
+          ],
+          "additionalProperties": true
         }
-      },
-      "required": [
-        "threshold_id",
-        "sensor",
-        "active",
-        "value",
-        "quality",
-        "sampled_bridge_time_ms"
-      ],
-      "additionalProperties": true
+      ]
     },
     "Camera": {
       "type": "object",

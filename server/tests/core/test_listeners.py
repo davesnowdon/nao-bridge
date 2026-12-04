@@ -367,3 +367,39 @@ async def test_listener_stream_reset_requests_resource_reconciliation(rig):
         reset = next(event for event, _ in reattached.items if event["type"] == "stream.reset")
         assert reset["data"]["recover"] == ["state", "operations", "listeners"]
         VALIDATORS["StreamReset"].validate(reset["data"])
+
+
+async def test_external_speech_suppression_recovers_lost_terminal_edge(rig):
+    async with rig() as (client, core, backend):
+        _, headers = await new_session(client)
+        listener = await create(client, core, headers)
+        response = await client.post(
+            "/api/events/subscriptions", headers=headers, json={"events": ["speech.activity"]}
+        )
+        buffer, _ = core.attach(core.subscriptions[response.json()["id"]], None)
+        await backend.speech_activity(True, "external_or_unknown")
+        await core.listeners.settled()
+        assert core.listeners.items[listener["id"]].public["reason"] == "native_speech"
+        snapshot = {"revision": 2, "active": False, "source": "external_or_unknown"}
+        await core.backend_event("sample", {"groups": {"sensors": {"_speech_activity": snapshot}}})
+        await core.backend_event("speech.activity", {**snapshot, "revision": 1, "active": True})
+        await core.listeners.settled()
+        assert core.listeners.items[listener["id"]].public["status"] == "listening"
+        activities = [
+            event["data"] for event, _ in buffer.items if event["type"] == "speech.activity"
+        ]
+        assert [item["active"] for item in activities] == [True, False]
+        for item in activities:
+            VALIDATORS["SpeechActivity"].validate(item)
+        assert (await core.diagnostics())["speech_activity"] == activities[-1]
+        await backend.connection(False)
+        assert (await core.diagnostics())["speech_activity"] is None
+
+
+async def test_external_speech_allows_listener_opt_out(rig):
+    async with rig() as (client, core, backend):
+        _, headers = await new_session(client)
+        listener = await create(client, core, headers, pause_during_output=False)
+        await backend.speech_activity(True, "external_or_unknown")
+        await core.listeners.settled()
+        assert core.listeners.items[listener["id"]].public["status"] == "listening"

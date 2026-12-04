@@ -169,6 +169,7 @@ class FakeBackend:
             }
             for name in self.chains["Body"]
         ]
+        self.speech_revision = 0
         self.joint_state = {
             field: dict.fromkeys(self.chains["Body"], value)
             for field, value in [("measured", 0.1), ("commanded", 0.2), ("stiffness", 0.5)]
@@ -292,6 +293,7 @@ class FakeBackend:
                     "naoqi_version": None,
                     "reason": None if connected else "injected_disconnect",
                     "speech": {
+                        "activity_events": connected,
                         "available": connected,
                         "cancellable": True,
                         "languages": ["English"],
@@ -489,6 +491,14 @@ class FakeBackend:
             if result.get("cancelled") and result.get("dispatched") is not False:
                 result["stop_confirmed"] = True
         return result
+
+    async def speech_activity(self, active: bool, source: str = "bridge_possible") -> None:
+        self.speech_revision += 1
+        if self.connected and self.sink:
+            await self.sink(
+                "speech.activity",
+                {"active": active, "source": source, "revision": self.speech_revision},
+            )
 
     async def configure_sonar(self, payload: dict[str, Any]) -> dict[str, Any]:
         self.sonar_calls.append(copy.deepcopy(payload))
@@ -901,6 +911,9 @@ class FakeBackend:
         cancel = asyncio.Event()
         self.active[operation_id] = (session_id, cancel)
         behavior = payload["name"] if action == "behavior_run" else None
+        speech = action in {"speech", "animated_speech"}
+        if speech:
+            await self.speech_activity(True)
         try:
             if behavior is not None:
                 self.running_behaviors.add(behavior)
@@ -915,6 +928,8 @@ class FakeBackend:
                 return {"backend": "fake", **({"spoken": True} if action == "speech" else {})}
         finally:
             self.active.pop(operation_id, None)
+            if speech:
+                await self.speech_activity(False)
             if behavior is not None:
                 self.running_behaviors.discard(behavior)
                 if self.sink:

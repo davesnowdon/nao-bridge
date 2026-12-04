@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -561,9 +561,17 @@ class OdometrySample(StateGroup):
     acquisition_finished_bridge_time_ms: float | None
 
 
+ThresholdSensor = Annotated[
+    str,
+    Field(
+        pattern=r"^(?:battery\.charge|sonar\.(?:left|right)|joint\.[A-Za-z][A-Za-z0-9_]*\.temperature)$"
+    ),
+]
+
+
 class AcceptedThreshold(WireModel):
     id: str = Field(min_length=1, max_length=128)
-    sensor: Literal["battery.charge", "sonar.left", "sonar.right"]
+    sensor: ThresholdSensor
     direction: Literal["below", "above"]
     enter: float
     exit: float
@@ -619,6 +627,11 @@ class StreamResetData(WireModel):
     recover: list[str]
 
 
+class SpeechActivityData(WireModel):
+    active: bool
+    source: Literal["bridge_possible", "external_or_unknown"]
+
+
 class TouchChangedData(WireModel):
     sensor: str
     pressed: bool
@@ -626,11 +639,20 @@ class TouchChangedData(WireModel):
 
 class SensorThresholdChangedData(WireModel):
     threshold_id: str = Field(min_length=1, max_length=128)
-    sensor: Literal["battery.charge", "sonar.left", "sonar.right"]
+    sensor: ThresholdSensor
     active: bool
-    value: float = Field(ge=0, le=100)
+    value: float = Field(allow_inf_nan=False)
     quality: Literal["measured", "estimated"]
     sampled_bridge_time_ms: float = Field(ge=0)
+
+    @model_validator(mode="after")
+    def validate_reading(self) -> SensorThresholdChangedData:
+        if self.sensor.endswith(".temperature"):
+            if self.quality != "measured":
+                raise ValueError("Temperature crossings require a measured value")
+        elif not 0 <= self.value <= 100:
+            raise ValueError("Threshold value is outside the sensor range")
+        return self
 
 
 class MotionPostureChangedData(WireModel):

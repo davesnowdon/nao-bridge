@@ -90,7 +90,7 @@ class AsyncNao:
         *,
         name: str = "python-client",
         timeout: float = 5,
-        cleanup_timeout: float = 5,
+        cleanup_timeout: float = 10,
         event_queue_size: int = 128,
         transport: httpx.AsyncBaseTransport | None = None,
     ):

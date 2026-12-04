@@ -308,7 +308,9 @@ Check capabilities first. Physical velocity remains gated.
 Check `robot.capabilities().features["speech.listeners"]` and the `recognition`
 catalogue for supported languages. Listen returns an activity handle immediately;
 it does not wait for the recogniser to become ready. Omitted options use server
-defaults, including pausing recognition during bridge speech output.
+defaults, including pausing recognition during bridge output and observed native
+speech. Subscribe to `speech.activity` for start and end indications when the
+robot advertises that event. A system announcement can trigger it.
 
 ```python
 from nao_bridge_client import Nao, SpeechRecognizedData
@@ -478,7 +480,11 @@ consumption. Transient renewal failures retry with bounded backoff within the la
 confirmed lease; definitive session loss stops renewal immediately. A synchronous client uses a dedicated transport thread. An async
 application must keep its event loop responsive; blocking work belongs in a worker
 thread. Context exit closes joint controls, deletes subscriptions, closes the session and waits for its
-cleanup operation. Cleanup uncertainty raises an error. If application code is
+cleanup operation. Both clients default to a 10-second local cleanup wait, which
+allows for the bridge's 5.5-second cold microphone cleanup window and status
+polling. Set `cleanup_timeout` on the client to override this wait. Allow at
+least 16 seconds when opting in to Autonomous Life restoration.
+Cleanup uncertainty raises an error. If application code is
 already failing, cleanup emits a warning and retains `nao.cleanup_error` without
 replacing the original exception. Explicit `close()` has the same cleanup behaviour.
 
