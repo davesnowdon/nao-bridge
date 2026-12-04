@@ -329,3 +329,47 @@ async def test_terminal_entry_point_drives_photographs_and_quits(socket_rig, tmp
                 await process.wait()
         assert len(list((tmp_path / "photos").glob("*.png"))) == 1
         assert len(moves(backend)) == 1 and not core.resources
+
+
+@pytest.mark.parametrize(
+    "motion_age,sensor_age,elapsed", [(119, 184, 208), (115, 46, 272), (72, 157, 207)]
+)
+async def test_wanderer_keeps_current_step_through_measured_sample_jitter(
+    wanderer_rig, monkeypatch, motion_age, sensor_age, elapsed
+):
+    from types import SimpleNamespace
+
+    from wanderer import observations
+
+    async with wanderer_rig(duration=3) as (app, _, backend, _, _):
+        state = await app.client.robot.state(["motion", "sensors"], require_fresh=True)
+        now = [100.0]
+        monkeypatch.setattr(observations, "time", SimpleNamespace(monotonic=lambda: now[0]))
+        accept = app.accept
+        monkeypatch.setattr(app, "accept", lambda *_: None)
+
+        def deliver(motion_ms, sensors_ms):
+            for group, age in (("motion", motion_ms), ("sensors", sensors_ms)):
+                item = state.groups[group]
+                item.age_ms = age
+                item.sampled_bridge_time_ms = state.bridge_time_ms - age
+                item.quality = "fresh" if age <= 250 else "stale"
+                item.reason = None if age <= 250 else "sample_too_old"
+            accept(state, state.bridge_time_ms)
+
+        deliver(motion_age, sensor_age)
+        app.start("forward", repeat=True)
+        await until(lambda: bool(moves(backend)))
+        now[0] += elapsed / 1000
+        # Let the actual in-flight watchdog inspect the recorded gap.
+        await asyncio.sleep(0.11)
+        assert app.drive is not None and not app.halt.is_set()
+        assert app.blocked() == observations.STALE_OBSERVATIONS  # Not ready for a new step.
+        # The bridge labels samples older than 250 ms stale even when they have a value.
+        deliver(275, 360)
+        assert app.drive is not None and not app.halt.is_set() and app.blocked()
+        now[0] += 0.20  # Oldest input is now 560 ms old and no update has arrived.
+        await until(lambda: app.drive is None)
+        assert len(moves(backend)) == 1 and app.drive_status == "Stop confirmed by bridge"
+        with pytest.raises(ValueError, match="stale"):
+            app.start("forward")
