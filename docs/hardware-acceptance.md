@@ -11,7 +11,10 @@ speech testing. It runs the API checks, asks whether the speech sounded right an
 stopped, and tells you which head sensor to touch. Allow about five minutes. Start
 with an idle robot and bridge. When `speech.activity` is available the run
 checks for an observed start and end on each utterance and verifies speech
-is still active before cancellation and priority stop. The priority-stop test can interrupt work owned by
+is still active before cancellation and priority stop. A missing or unexpected
+speech event is recorded against the utterance. The run continues through the
+remaining checks and returns a failed result. An unsuccessful stop operation
+or an operator reporting that speech continued ends the run immediately. The priority-stop test can interrupt work owned by
 other sessions.
 
 You do not need to fill in a checklist, copy IDs or collect logs. The script creates

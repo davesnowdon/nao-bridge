@@ -271,7 +271,10 @@ class Evidence:
             "| --- | --- |",
         ]
         for check in summary["checks"]:
-            lines.append(f"| {check['name']} | {check['result'].upper()} |")
+            result = check["result"].upper()
+            if "detail" in check:
+                result += " (" + check["detail"] + ")"
+            lines.append(f"| {check['name']} | {result} |")
         if not (metadata.get("hand_foot_only") or metadata.get("sample_timing")):
             lines += ["", "## What you observed", ""]
             for item in summary["observations"]:
@@ -371,12 +374,14 @@ class Evidence:
         self.mark(name, "passed")
         print("PASS (protocol): " + name, flush=True)
 
-    def mark(self, name, result):
+    def mark(self, name, result, *, detail=None):
         check = next((item for item in self.summary["checks"] if item["name"] == name), None)
         if check is None:
             check = {"name": name}
             self.summary["checks"].append(check)
         check["result"] = result
+        if detail is not None:
+            check["detail"] = detail
         self.save()
 
 
@@ -856,18 +861,28 @@ class Runner:
         self.evidence.passed(TIMING_CHECK)
         self.evidence.summary.pop("active_check", None)
 
-    async def check_speech_edges(self, stream, label):
+    async def check_speech_edges(self, stream, label, *, active_before_stop=True):
+        check = "native speech activity: " + label
+        problems = []
+        if not active_before_stop:
+            problems.append("Speech was not observed active before " + label)
         for expected in (True, False):
             edge = "start" if expected else "end"
             try:
                 event = await stream.event("speech.activity", timeout=3)
-            except TimeoutError as exc:
-                raise RuntimeError(f"Missing native speech {edge} for {label}") from exc
+            except TimeoutError:
+                problems.append("Missing native speech " + edge)
+                break
             self.validate("SpeechActivity", event["data"])
-            require(
-                event["data"]["active"] is expected, f"Expected native speech {edge} for {label}"
-            )
-        self.evidence.passed("native speech activity: " + label)
+            if event["data"]["active"] is not expected:
+                problems.append("Expected native speech " + edge)
+                break
+        if problems:
+            detail = ". ".join(problems)
+            self.evidence.mark(check, "failed", detail=detail)
+            print(f"FAIL (observation): {check}. {detail}. Continuing.", flush=True)
+        else:
+            self.evidence.passed(check)
 
     async def exercise(self, capabilities, *, hand_foot=False):
         for name in ("speech.utterances", "touch.changed"):
@@ -938,11 +953,9 @@ class Runner:
                 protocol_completion_ms=(time.monotonic() - started) * 1000,
             )
             if activity:
-                require(
-                    before_stop and before_stop["active"],
-                    f"Speech was not observed active before {action}",
+                await self.check_speech_edges(
+                    first, action, active_before_stop=bool(before_stop and before_stop["active"])
                 )
-                await self.check_speech_edges(first, action)
             await self.observe(
                 f"Did {action} physically stop speech early, without later resuming?"
             )
@@ -1180,7 +1193,8 @@ async def execute(args, *, ask=prompt):
                 await runner.cleanup()
                 if args.faults:
                     await runner.faults(container)
-            evidence.summary["automation"] = "passed"
+            failed_checks = any(check["result"] == "failed" for check in evidence.summary["checks"])
+            evidence.summary["automation"] = "failed" if failed_checks else "passed"
         except ObservationFailed as exc:
             evidence.summary.update(automation="incomplete", error=str(exc))
         except (Exception, asyncio.CancelledError) as exc:

@@ -149,18 +149,15 @@ async def test_unconfirmed_microphone_stop_fences_the_current_generation(socket_
 async def test_cold_microphone_can_finish_setup_and_release_after_session_close(
     socket_rig, tmp_path
 ):
-    async with socket_rig(asset_directory=tmp_path, backend_timeout_seconds=0.15) as (
-        url,
-        core,
-        backend,
-    ):
+    async with socket_rig(asset_directory=tmp_path) as (url, core, backend):
         started = asyncio.Event()
         stopping = asyncio.Event()
 
         async def cold_feed(operation_id, session_id):
             started.set()
             await stopping.wait()
-            await asyncio.sleep(0.4)
+            # A cold teardown can finish inside the bridge's 5.5 s budget after the old SDK wait.
+            await asyncio.sleep(5.1)
             return {"cancelled": True}
 
         original_run, original_stop = backend.run_microphone_feed, backend.stop
