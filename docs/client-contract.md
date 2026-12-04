@@ -172,8 +172,7 @@ requires explicit recovery and a new observer after a generation change.
 
 A head-only face tracker is a separate resource that controls both head joints.
 Check `vision.face_tracking` before creating it, keep the accepted tracker ID,
-reconcile state with GET after gaps, and use scoped stop on release. Hardware
-dispatch is gated pending physical verification. See [head-only face
+reconcile state with GET after gaps, and use scoped stop on release. The robot must provide native tracking and a head hold. See [head-only face
 tracking](http-api.md#head-only-face-tracking).
 
 ## Portable motion, media and sequences

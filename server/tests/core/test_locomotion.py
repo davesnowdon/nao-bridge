@@ -67,7 +67,9 @@ def native():
 
     motion = Motion()
     call = lambda obj, method, *args: getattr(obj, method)(*args)  # noqa: E731
-    adapter = module.Locomotion(motion, motion, ["LLeg", "RLeg"], call, time.monotonic)
+    adapter = module.Locomotion(
+        motion, motion, ["LLeg", "RLeg", "LHand"], ["LLeg", "RLeg"], call, time.monotonic
+    )
     return module, adapter, motion, call
 
 
@@ -117,7 +119,7 @@ def test_invalid_move_never_dispatches(native, payload):
 def test_preconditions_fail_without_wake_or_stiffness_changes(native, field, value):
     module, adapter, motion, _ = native
     setattr(motion, field, value)
-    with pytest.raises(module.LocomotionError, match="awake, stiff, idle"):
+    with pytest.raises(module.LocomotionError, match="stiff legs"):
         adapter.prepare(move())
     assert not motion.calls
 
@@ -133,7 +135,9 @@ def test_preconditions_fail_without_wake_or_stiffness_changes(native, field, val
 def test_invalid_discovery_does_not_advertise_motion(native, frequencies):
     module, _, motion, call = native
     motion.frequencies = frequencies
-    adapter = module.Locomotion(motion, motion, ["LLeg", "RLeg"], call, time.monotonic)
+    adapter = module.Locomotion(
+        motion, motion, ["LLeg", "RLeg", "LHand"], ["LLeg", "RLeg"], call, time.monotonic
+    )
     assert not adapter.catalog["available"]
     with pytest.raises(module.LocomotionError, match="unavailable"):
         adapter.dispatch(move())
@@ -143,7 +147,9 @@ def test_invalid_discovery_does_not_advertise_motion(native, frequencies):
 def test_below_native_frequency_rejected_without_clipping(native):
     module, _, motion, call = native
     motion.frequencies["Min"] = 0.2
-    adapter = module.Locomotion(motion, motion, ["LLeg", "RLeg"], call, time.monotonic)
+    adapter = module.Locomotion(
+        motion, motion, ["LLeg", "RLeg", "LHand"], ["LLeg", "RLeg"], call, time.monotonic
+    )
     assert adapter.catalog["minimum_speed"] == 0.25
     with pytest.raises(module.LocomotionError, match="below native"):
         adapter.dispatch(move(speed=0.1))

@@ -53,11 +53,11 @@ async def test_gesture_discovery_and_validation_precede_dispatch(rig):
         VALIDATORS["GestureCatalog"].validate(page)
         assert {item["name"] for item in page["items"]} == {"wave", "point", "nod", "shake"}
         _, headers = await new_session(client)
-        core.info["gestures_verified"] = False
+        core.info["gestures_available"] = False
         gated = await client.post(RUN, headers=headers, json={"name": "point"})
         assert gated.status_code == 422
-        assert gated.json()["error"]["details"]["reason"] == "hardware_gestures_unverified"
-        core.info["gestures_verified"] = True
+        assert gated.json()["error"]["details"]["reason"] == "native_motion_unavailable"
+        core.info["gestures_available"] = True
         for request in (
             {"name": "wave", "repetitions": 4},
             {"name": "wave", "strength": True},

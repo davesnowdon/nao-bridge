@@ -112,11 +112,25 @@ the first command or subscription, renews it and closes it on context exit.
 `say()` waits for completion by default. Pass `wait=False` to get an operation
 handle right after acceptance.
 
+During robot startup the bridge can be connected while NAOqi is still loading
+voices. An early speech command is rejected and will never be played later.
+This example polls the read-only speech options for up to a minute, then sends
+one greeting if speech is available.
+
 ```python
+import time
+
 from nao_bridge_client import Nao
 
 with Nao("http://127.0.0.1:3000") as nao:
-    print(nao.robot.info())
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        if nao.speech.options().support.status == "available":
+            break
+        time.sleep(1)
+    else:
+        raise TimeoutError("Speech did not become available within 60 seconds")
+
     operation = nao.speech.say("Hello from NAO Bridge", timeout=10)
     print(operation.id, operation.status)
 ```
@@ -144,6 +158,10 @@ entry points for three common v1 tasks.
   plays trajectories; and downloads sample and media recordings.
 - [Wanderer](examples/wanderer/README.md) reacts to live observations, takes
   bounded steps and saves photos alongside pose metadata.
+- [Keyboard drive](examples/keyboard/README.md) repeats bounded steps while you
+  hold a key and requests a stop on release. For continuous velocity, the agent
+  requests a stop when client updates expire. If the agent or its connection to
+  the robot is lost, physical stopping is unverified.
 - [Presentation](examples/presentation/README.md) validates and runs a sequence
   with speech, a gesture and lights in parallel.
 

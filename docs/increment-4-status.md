@@ -56,10 +56,10 @@ locomotion. Animated utterances verify motion readiness before dispatch.
 Both software fixtures support animated speech. The native-container fixture
 exercised the documented local configuration and stopped independent fixture
 audio and motion before the operation reported cancellation. Physical
-availability remains gated. Both generations still need measured acceptance
+testing uses the [standard container](hardware-acceptance.md#animated-speech).
+Both generations still need measured acceptance
 for contextual movement, per-utterance audio settings and cancellation.
-The native backend currently exposes the discovered default voice. Guarded
-selection of other installed voices remains separate work.
+The native driver now exposes the installed voices for per-utterance selection.
 
 `make check` passed 622 server/integration tests and 47 SDK tests.
 `make test-container` passed, including animated-speech completion and stop.
@@ -74,7 +74,7 @@ Contract 1.12.0 adds paginated installed behaviour discovery, observed running
 sets over HTTP/SSE and sync/async Python support. The private agent reads the
 installed catalogue once per connection. Bounded pages avoid oversized IPC
 frames, including when the robot has a large catalogue. Discovery and
-observation are independent of the native run acceptance gate.
+observation can work even when the native stop service is unavailable.
 
 Runs reserve speech output and all discovered joint, locomotion and light
 resources. The fixture verifies run completion, named cancellation, event
@@ -90,7 +90,7 @@ against PR #38 and contract 1.11.0.
 On each physical robot, acceptance still needs to verify discovery, running
 callbacks, observed completion of chosen installed behaviours and the
 distinction between the named behaviour ending and its physical effects.
-Physical runs remain gated.
+The standard container offers physical runs when the required native services are available.
 
 See [installed behaviours](http-api.md#installed-behaviours) and the
 [NAOqi behaviour manager API](https://doc.aldebaran.com/2-8/naoqi/core/albehaviormanager-api.html).
@@ -113,8 +113,7 @@ a wave alongside plain speech and eye lighting, and confirmed cancellation
 of a separate wave. The contract guard passed against PR #38 and 1.12.0.
 
 Physical gesture timing, position and cancellation are still open on both robot generations.
-The tested waveform parameters, posture bounds and gesture gate should
-be assessed on actual robots before enabling execution.
+Check the waveform parameters and posture bounds during the supervised robot tests.
 
 See [gesture discovery and execution](http-api.md#built-in-gestures) and
 the NAO joint references for [2.1](https://doc.aldebaran.com/2-1/family/robots/bodyparts.html)
@@ -263,7 +262,7 @@ verifies the WAV header, checksum and byte ranges; the native fixture
 recovers a playable partial WAV after killing the API process.
 See [microphone recording](http-api.md#microphone-recording).
 
-Physical capture stays gated with `hardware_microphone_callbacks_unverified`.
+Physical microphone capture now uses native audio device discovery.
 Robot testing needs to resolve the NAO6 callback lookup failure in the default
 Docker deployment and verify sample timing and native teardown on both firmware
 generations. Discovery of the audio device still supplies the speaker capability.
@@ -339,8 +338,7 @@ confirms scoped teardown and measured hold with ordinary command workers
 occupied. Raw HTTP covers creation retry, ownership and the final stop
 result. Local tests cover uncertain cleanup and foreign target preservation.
 
-Real robot dispatch remains disabled until the hardware acceptance checks
-cover head motion, scoped stop and hold on NAOqi 2.1 and 2.8. See
+Real robot dispatch uses native tracker and motion discovery. Hardware checks still need to cover head motion, scoped stop and hold on NAOqi 2.1 and 2.8. See
 [head-only face tracking](http-api.md#head-only-face-tracking) and the
 [NAOqi tracker API](https://doc.aldebaran.com/2-8/naoqi/trackers/altracker-api.html).
 
@@ -378,7 +376,7 @@ Contract 1.25.0 adds the `point` gesture for either arm. It uses the same
 guarded trajectory and ownership path as wave. Local tests cover mirroring,
 the held pose and return to the measured start. Raw HTTP on the production
 SDK fixture verified discovery, resources and native completion. Physical
-gesture dispatch remains gated. Both Python clients also expose read-back
+gesture execution still needs testing on both generations. Both Python clients also expose read-back
 of a previously created camera preview by ID in the owning session.
 
 Container replacement with a named asset volume retained a 9,749-byte NDJSON
@@ -457,7 +455,7 @@ leg shape. Family readings and their effect on motion sampling cadence still
 need verification on NAOqi 2.1 and 2.8. See the
 [hardware acceptance guide](hardware-acceptance.md#measure-shared-sampling).
 
-## Stop checks before enabling gated hardware
+## Outstanding physical stop checks
 
 - Head tracking needs an in-flight priority-stop check. The native worker
   observes the stop flag and calls `stopTracker` on teardown. Measure when stop
@@ -466,4 +464,4 @@ need verification on NAOqi 2.1 and 2.8. See the
   Verify that both the selected behaviour and the motion it started have stopped.
 - If `runBehavior` returns while the behaviour remains active, the bridge reports
   an unknown outcome. Verify how to stop and reconcile that native path safely
-  before enabling behaviour execution on either firmware generation.
+  on both firmware generations.

@@ -20,7 +20,7 @@ REQUIRED_POSTURE = {"wave": "StandInit", "point": "StandInit", "nod": None, "sha
 
 
 def gesture_support(
-    names: tuple[str, ...], joints: dict[str, Any], verified: bool, connected: bool
+    names: tuple[str, ...], joints: dict[str, Any], motion_available: bool, connected: bool
 ) -> dict[str, Any]:
     if not connected:
         reason = "robot_not_connected"
@@ -29,8 +29,8 @@ def gesture_support(
         for name in names
     ):
         reason = "required_joints_unavailable"
-    elif not verified:
-        reason = "hardware_gestures_unverified"
+    elif not motion_available:
+        reason = "native_motion_unavailable"
     else:
         reason = None
     return {"status": "unavailable" if reason else "available", "reason": reason}
@@ -44,7 +44,7 @@ def gesture_resources(names: tuple[str, ...], joints: dict[str, Any]) -> list[st
 
 
 def gesture_variants(
-    joints: dict[str, Any], verified: bool, connected: bool
+    joints: dict[str, Any], motion_available: bool, connected: bool
 ) -> list[dict[str, Any]]:
     return [
         {
@@ -54,7 +54,7 @@ def gesture_variants(
                 {
                     "side": side,
                     "resources": gesture_resources(names, joints),
-                    "support": gesture_support(names, joints, verified, connected),
+                    "support": gesture_support(names, joints, motion_available, connected),
                 }
                 for side, names in variants.items()
             ],

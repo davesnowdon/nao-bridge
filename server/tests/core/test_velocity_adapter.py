@@ -209,10 +209,10 @@ def test_agent_authority_loss_stops_velocity_before_ttl(engine):
     assert driver.target is None and snapshot(manager)["stop"]["confirmed"]
 
 
-def test_real_driver_gate_and_single_control_ownership(engine):
+def test_missing_native_velocity_and_single_control_ownership(engine):
     manager, driver, clock, authority, events = engine
     driver.available = False
-    with pytest.raises(ValueError, match="hardware acceptance"):
+    with pytest.raises(ValueError, match="Native velocity control unavailable"):
         manager.submit(update())
     assert not driver.calls and not manager.records
     driver.available = True

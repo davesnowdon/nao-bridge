@@ -8,5 +8,5 @@ jobs:
       - uses: actions/checkout@v4
       - uses: vale-cli/vale-action@v3
         with:
-          files: '["docs", "README.md", "clients/mcphost/README.md", "clients/python/README.md", "contracts/README.md", "examples/presentation/README.md", "examples/recorder/README.md", "examples/wanderer/README.md", "server/packaging/README.md"]'
+          files: '["docs", "README.md", "clients/python/README.md", "contracts/README.md", "examples/keyboard/README.md", "examples/presentation/README.md", "examples/recorder/README.md", "examples/wanderer/README.md", "server/packaging/README.md"]'
           min_alert_level: warning

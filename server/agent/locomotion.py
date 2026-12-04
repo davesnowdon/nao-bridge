@@ -75,9 +75,10 @@ class Odometry(object):
 
 
 class Locomotion(object):
-    def __init__(self, motion, safety_motion, names, call, clock):
+    def __init__(self, motion, safety_motion, names, leg_names, call, clock):
         self.motion, self.safety_motion = motion, safety_motion
-        self.names, self.call, self.clock = list(names), call, clock
+        self.names, self.leg_names = list(names), list(leg_names)
+        self.call, self.clock = call, clock
         self.frequency = None
         self.minimum_frequency = None
         self.catalog = {"available": False, "reason": "native_move_configuration_unavailable",
@@ -87,7 +88,7 @@ class Locomotion(object):
         try:
             configs = [self.configuration(which) for which in ("Min", "Default", "Max")]
             low, default, high = [values["MaxStepFrequency"] for values in configs]
-            if not 0 <= low < default <= high <= 1 or not self.names or safety_motion is None:
+            if not 0 <= low < default <= high <= 1 or not self.leg_names or safety_motion is None:
                 return
             self.minimum_frequency, self.frequency = low, default
             self.catalog.update(available=True, reason=None, minimum_speed=low / default)
@@ -123,11 +124,11 @@ class Locomotion(object):
 
     def prepare_walk(self):
         awake = self.call(self.motion, "robotIsWakeUp")
-        stiffness = self.call(self.motion, "getStiffnesses", self.names)
+        stiffness = self.call(self.motion, "getStiffnesses", self.leg_names)
         moving = self.call(self.motion, "moveIsActive")
         if (awake is not True or moving is not False or not isinstance(stiffness, (list, tuple))
-                or len(stiffness) != len(self.names) or not all(finite(v) and 0 < v <= 1 for v in stiffness)):
-            raise LocomotionError("precondition_failed", "Walking requires awake, stiff, idle robot")
+                or len(stiffness) != len(self.leg_names) or not all(finite(v) and 0 < v <= 1 for v in stiffness)):
+            raise LocomotionError("precondition_failed", "Walking requires an awake, idle robot with stiff legs")
 
     def dispatch(self, payload):
         config = self.move_config(payload)

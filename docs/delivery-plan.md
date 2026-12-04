@@ -128,7 +128,7 @@ Use `examples/recorder/` as the proposed location. Application-specific UI and e
 1. Reuse joint-control ownership/order/expiry machinery for physical base-velocity setpoints, with a distinct controlled-stop action. Enforce expiry in the Python 2 agent independently of API/normal workers; session renewal cannot extend motion TTL.
 2. Test explicit stop, expired updates, lost client, saturated streams, blocked command calls and delayed/out-of-order duplicate setpoints.
 3. Measure command-stop initiation latency and physical stopping time/distance at supported speeds. Verify stop attempts after loss of the API process, and document that loss of the agent/container or robot link defeats an agent-side watchdog.
-4. Keep continuous control unavailable until the gate passes. If application requirements need stronger loss protection, implement a separately validated robot-side watchdog or retain bounded finite moves; do not advertise a guarantee that the bridge cannot provide.
+4. Expose continuous control when the robot provides the required motion and stop services. Record physical stop measurements separately. If application requirements need stronger loss protection, implement a separately validated robot-side watchdog or retain bounded finite moves; do not advertise a guarantee that the bridge cannot provide.
 
 ### 3C. Deliver a Wanderer reference application
 

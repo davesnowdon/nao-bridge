@@ -172,25 +172,10 @@ def prepare(core: Core, kind: str, arguments: dict[str, Any], *, ready: bool) ->
     if kind == "gesture":
         return core.prepare_gesture(arguments, ready=ready)
     if kind == "behavior":
-        return core.prepare_behavior(arguments, ready=ready)
+        return core.prepare_behavior(arguments)
     if kind == "lights":
         return core.prepare_light_transition(arguments)
     return core.prepare_autonomy(arguments)
-
-
-async def installed_names(core: Core, names: set[str]) -> set[str]:
-    remaining = set(names)
-    cursor = None
-    # The connection catalog contains at most 512 entries.
-    for _ in range(43):
-        if not remaining:
-            break
-        page = await core.behavior_page(cursor, 12)
-        remaining.difference_update(item["name"] for item in page["items"])
-        cursor = page["next_cursor"]
-        if cursor is None:
-            break
-    return names - remaining
 
 
 async def plan_sequence(core: Core, document: Any) -> SequencePlan:
@@ -237,10 +222,6 @@ async def plan_sequence(core: Core, document: Any) -> SequencePlan:
                     arguments.setdefault("speed", command.payload["move"]["speed"])
                 elif kind == "gesture" and arguments["name"] in ARM_GESTURES:
                     arguments.setdefault("side", "right")
-                elif kind == "say":
-                    for key in ("language", "voice"):
-                        if command.payload[key] is not None:
-                            arguments.setdefault(key, command.payload[key])
             except BridgeError as exc:
                 fail(path, exc)
             duration = command.duration_seconds if command else None
@@ -299,12 +280,15 @@ async def plan_sequence(core: Core, document: Any) -> SequencePlan:
         step for step in steps if step.node["type"] == "behavior" and step.command is not None
     ]
     if behavior_steps:
-        names = await installed_names(
-            core, {step.node["arguments"]["name"] for step in behavior_steps}
+        names = await core.backend.installed_behaviors(
+            {step.node["arguments"]["name"] for step in behavior_steps}
         )
         for step in behavior_steps:
-            if step.node["arguments"]["name"] not in names:
-                fail(step.path, BridgeError("unsupported", "Installed behavior unavailable", 422))
+            name = step.node["arguments"]["name"]
+            if name not in names:
+                fail(
+                    step.path, BridgeError("unsupported", f"Behavior is not installed: {name}", 422)
+                )
     if core.generation != generation:
         raise BridgeError("robot_unavailable", "Connection changed during sequence validation", 503)
     return SequencePlan(normalized, steps, schedule, diagnostics, generation)

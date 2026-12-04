@@ -309,8 +309,60 @@ def test_stop_during_light_fade_waits_for_actual_completion(agent_module):
     assert agent.stop(stop)["results"]["fade"] == reply["result"]
 
 
+@pytest.mark.parametrize("motion_available", [True, False])
+def test_animated_speech_discovery_requires_motion_and_speech(agent_module, motion_available):
+    from collections import deque
+
+    driver = agent_module.NativeDriver("unused", lambda *args: None)
+    driver.description = {"speech": {"available": False}}
+    driver.speech_probe = deque([(object(), object(), {"available": True}, object())])
+    driver.speech_retry_seconds = 1
+    driver.motion = object()
+    driver.safety_motion = object() if motion_available else None
+    driver.locomotion = types.SimpleNamespace(catalog={"available": True})
+    assert driver.refresh_speech()
+    assert driver.description["speech"]["animated"]["available"] is motion_available
+
+
+def test_native_behavior_uses_live_installation_even_outside_catalogue(agent_module):
+    from behaviors import BehaviorError, Behaviors
+
+    installed = [f"package/{i:03d}" for i in range(513)]
+    manager = types.SimpleNamespace(
+        getInstalledBehaviors=lambda: installed,
+        isBehaviorInstalled=installed.__contains__,
+        isBehaviorRunning=lambda name: False,
+    )
+    session = types.SimpleNamespace(
+        service=lambda *args, **kwargs: types.SimpleNamespace(value=lambda timeout: manager)
+    )
+    adapter = Behaviors(
+        session, session, None, lambda obj, method, *a: getattr(obj, method)(*a), None
+    )
+    assert adapter.catalog["available"] and adapter.catalog["truncated"]
+    installed.append("new/hello")
+    names = ["package/512", "new/hello"]
+    assert not set(names).intersection(adapter.names)
+    assert adapter.installed_names(names) == sorted(names)
+    for name in names:
+        adapter.prepare(name)
+    with pytest.raises(BehaviorError, match="not installed: missing"):
+        adapter.prepare("missing")
+
+    def unavailable(name):
+        raise RuntimeError("manager disconnected")
+
+    manager.isBehaviorRunning = unavailable
+    with pytest.raises(BehaviorError, match="manager disconnected") as error:
+        adapter.prepare("new/hello")
+    assert error.value.code == "robot_unavailable"
+
+
+@pytest.mark.parametrize("selected", [True, False])
 @pytest.mark.parametrize("unconfirmed", [None, "speech", "joints", "locomotion", "future"])
-def test_animated_speech_stop_requires_all_native_confirmations(agent_module, unconfirmed):
+def test_animated_speech_stop_requires_all_native_confirmations(
+    agent_module, unconfirmed, selected
+):
     agent = bare_agent(agent_module)
     calls = []
 
@@ -328,6 +380,7 @@ def test_animated_speech_stop_requires_all_native_confirmations(agent_module, un
         "session_id": "session",
         "action": "speak",
         "motion_kind": "animated_speech",
+        "speech_selection": selected,
         "phase": "dispatch_started",
         "status": "accepted",
         "future": types.SimpleNamespace(
@@ -337,6 +390,23 @@ def test_animated_speech_stop_requires_all_native_confirmations(agent_module, un
     }
     result = agent.stop({"session_id": "session", "payload": {"operation_id": "animation"}})
     assert calls == ["locomotion", "speech", "joints"]
+    if selected:
+        assert result["unresolved_ids"] == ["animation"] and not result["confirmed_ids"]
+        assert bool(result.get("settling_speech_ids")) == (unconfirmed in {None, "future"})
+        replies = queue.Queue()
+        agent.finish_guarded_command(
+            {"id": "animation"},
+            replies,
+            agent.records["animation"],
+            None,
+            failed=unconfirmed == "future",
+        )
+        reply = replies.get_nowait()
+        if unconfirmed is None:
+            assert reply["result"]["cancelled"] and reply["result"]["stop_confirmed"]
+        else:
+            assert reply["status"] == "unknown"
+        return
     if unconfirmed is None:
         assert result["confirmed_ids"] == ["animation"]
         assert result["results"]["animation"]["animated"] is True
@@ -677,7 +747,7 @@ def test_walk_stop_needs_native_inactivity_and_ended_future(agent_module, inacti
     agent.records["move"] = record
     result = agent.stop({"payload": {"operation_id": "move"}})
     replies = queue.Queue(8)
-    agent.finish_guarded_motion({"id": "move"}, replies, record, False)
+    agent.finish_guarded_command({"id": "move"}, replies, record, False)
     reply = replies.get_nowait()
     if inactive and ended:
         assert result["confirmed_ids"] == ["move"] and reply["result"]["cancelled"]
@@ -1020,3 +1090,29 @@ def test_authority_loss_fences_producer_without_waiting_for_native_cleanup(agent
     agent.lose_authority("watchdog")
     assert calls == ["fenced"]
     assert getattr(agent, producer + "_cleanup") is adapter
+
+
+@pytest.mark.parametrize("converges", [True, False])
+def test_hold_reads_until_command_converges_with_one_measured_target(agent_module, converges):
+    from unittest.mock import Mock
+
+    motion = Mock()
+    reads = []
+    positions = iter([0.2, 0.1, 0.005])
+
+    def angles(names, measured, **kwargs):
+        reads.append(measured)
+        angle = 0 if measured else next(positions, 0.2) if converges else 0.2
+        return Mock(value=lambda timeout: [angle])
+
+    motion.getAngles.side_effect = angles
+    driver = agent_module.NativeDriver(None, None)
+    driver.validate_joint_target = Mock()
+    if converges:
+        assert driver.hold_joints(["HeadYaw"], motion)["confirmed"]
+        assert reads == [True, False, False, False]
+    else:
+        with pytest.raises(ValueError, match="not confirmed"):
+            driver.hold_joints(["HeadYaw"], motion)
+        assert reads.count(True) == 1 and reads.count(False) > 1
+    motion.setAngles.assert_called_once_with(["HeadYaw"], [0], 0.1, _async=True)

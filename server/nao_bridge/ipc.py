@@ -503,6 +503,21 @@ class AgentBackend:
     async def behavior_page(self, cursor: str | None, limit: int) -> dict[str, Any]:
         return await self._rpc("command", "list_behaviors", {"cursor": cursor, "limit": limit})
 
+    async def installed_behaviors(self, names: set[str]) -> set[str]:
+        ordered = sorted(names)
+        installed = set()
+        for start in range(0, len(ordered), 8):
+            try:
+                page = await self._rpc(
+                    "command", "installed_behaviors", {"names": ordered[start : start + 8]}
+                )
+            except BackendUnknown as exc:
+                raise BridgeError(
+                    "robot_unavailable", "Behavior discovery unavailable", 503
+                ) from exc
+            installed.update(page["names"])
+        return installed
+
     async def behavior_run(
         self, operation_id: str, session_id: str, payload: dict[str, Any]
     ) -> dict[str, Any]:

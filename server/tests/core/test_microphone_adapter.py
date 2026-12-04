@@ -94,7 +94,7 @@ def test_front_mic_cold_preferences_can_finish_after_two_seconds(microphone):
         return future(1)
 
     def subscribe(name):
-        callback[0].processRemote(1, 1, [0, 1], b"\x01\x00")
+        callback[0].processSoundRemote(1, 1, [0, 1], b"\x01\x00")
         return future()
 
     service = SimpleNamespace(

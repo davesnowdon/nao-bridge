@@ -12,13 +12,13 @@ from nao_bridge_client import AsyncNao, BehaviorChangedData, Nao  # noqa: E402
 RUN = "/api/behaviors/runs"
 
 
-async def test_discover_with_run_gate_closed(rig):
+async def test_discover_without_native_stop_service(rig):
     async with rig() as (client, core, backend):
-        core.info["behaviors"].update(available=False, reason="hardware_behavior_stop_unverified")
+        core.info["behaviors"].update(available=False, reason="native_stop_unavailable")
         page = (await client.get("/api/behaviors")).json()
         VALIDATORS["BehaviorPage"].validate(page)
         assert [item["name"] for item in page["items"]] == ["fixture/greet", "fixture/long"]
-        assert page["support"]["reason"] == "hardware_behavior_stop_unverified"
+        assert page["support"]["reason"] == "native_stop_unavailable"
         _, headers = await new_session(client)
         refused = await client.post(RUN, headers=headers, json={"name": "fixture/greet"})
         assert refused.status_code == 422
@@ -26,6 +26,20 @@ async def test_discover_with_run_gate_closed(rig):
         await backend.connection(False)
         disconnected = (await client.get("/api/behaviors")).json()
         assert disconnected["items"] == [] and disconnected["running"] is None
+
+
+async def test_installed_behavior_can_run_on_a_resting_robot(rig):
+    async with rig() as (client, core, backend):
+        backend.motion_state["awake"] = False
+        backend.joint_state["stiffness"] = dict.fromkeys(backend.joint_state["stiffness"], 0.0)
+        await core.fresh_state(["joints", "motion"], 250, 1000)
+        _, headers = await new_session(client)
+        accepted = await client.post(RUN, headers=headers, json={"name": "fixture/greet"})
+        assert accepted.status_code == 202
+        assert (await wait_operation(client, accepted.json()["id"], headers))[
+            "status"
+        ] == "succeeded"
+        assert not backend.motion_state["awake"]
 
 
 @pytest.mark.parametrize(

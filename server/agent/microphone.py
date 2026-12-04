@@ -97,6 +97,8 @@ class _Capture(object):
                 self._blocks.append((metadata, bytes(raw)))
             self._updates.notify()
 
+    processSoundRemote = processRemote
+
     def _window(self, previous):
         with self._updates:
             if self._sequence == previous and self._error is None and not self._closed:
@@ -163,13 +165,13 @@ class AudioDevice(object):
                     job._subscribe.value(750)
                     if timing:
                         timing(stage, self.clock() - started)
-                except Exception:
+                except Exception as error:
                     if self.invalid.is_set() or not authority():
                         return
                     if timing:
                         timing(stage + "_failed", self.clock() - started)
                     LOG.warning("Native microphone %s failed", stage, exc_info=True)
-                    raise MicrophoneError("microphone_subscribe_failed", "Native microphone subscription failed")
+                    raise MicrophoneError("microphone_subscribe_failed", "Native microphone %s failed: %s" % (stage, str(error)[:240]))
 
                 subscribed = self.clock()
                 previous, deadline = 0, subscribed + SILENCE_TIMEOUT

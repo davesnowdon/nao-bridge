@@ -49,6 +49,7 @@ class Backend(Protocol):
         self, operation_id: str, session_id: str, payload: dict[str, Any]
     ) -> dict[str, Any]: ...
     async def behavior_page(self, cursor: str | None, limit: int) -> dict[str, Any]: ...
+    async def installed_behaviors(self, names: set[str]) -> set[str]: ...
     async def behavior_run(
         self, operation_id: str, session_id: str, payload: dict[str, Any]
     ) -> dict[str, Any]: ...
@@ -94,6 +95,8 @@ class Backend(Protocol):
 
 class FakeBackend:
     """Deterministic service double behind the production core, never a physical robot."""
+
+    speech_voices = {"default": "English", "fixture-japanese": "Japanese"}
 
     def __init__(self, duration: float = 0.1) -> None:
         self.instance: str | None = uuid.uuid4().hex
@@ -296,8 +299,8 @@ class FakeBackend:
                         "activity_events": connected,
                         "available": connected,
                         "cancellable": True,
-                        "languages": ["English"],
-                        "voices": ["default"],
+                        "languages": list(dict.fromkeys(self.speech_voices.values())),
+                        "voices": list(self.speech_voices),
                         "default_language": "English",
                         "default_voice": "default",
                         "animated": {"available": True, "reason": None},
@@ -306,7 +309,7 @@ class FakeBackend:
                     "touch_events": list(self.touch) if connected else [],
                     "sensor_catalog": copy.deepcopy(self.sensor_catalog),
                     "joints": self.joints,
-                    "gestures_verified": connected,
+                    "gestures_available": connected,
                     "chains": self.chains,
                     "postures": ["StandInit", "Sit", "Crouch"],
                     "autonomy": self.autonomy_catalog,
@@ -482,6 +485,14 @@ class FakeBackend:
     async def speak(
         self, operation_id: str, session_id: str, payload: dict[str, Any]
     ) -> dict[str, Any]:
+        if (
+            "voice" in payload
+            and "language" in payload
+            and self.speech_voices.get(payload["voice"]) != payload["language"]
+        ):
+            raise BridgeError(
+                "unsupported", "Requested speech voice and language are incompatible", 422
+            )
         animated = payload.get("animated", False)
         result = await self._execute(
             operation_id, session_id, payload, "animated_speech" if animated else "speech"
@@ -720,7 +731,12 @@ class FakeBackend:
         self, operation_id: str, session_id: str, payload: dict[str, Any]
     ) -> dict[str, Any]:
         if self.motion_state["locomotion_active"]:
-            raise BridgeError("resource_busy", "Native locomotion already active", 409)
+            raise BridgeError(
+                "resource_busy",
+                "Native locomotion already active",
+                409,
+                {"reason": "native_locomotion_active"},
+            )
         odometry = self.motion_state["odometry"]
         self.motion_state["locomotion_active"] = True
         try:
@@ -828,6 +844,9 @@ class FakeBackend:
         self.light_results[operation_id] = result
         return result
 
+    async def installed_behaviors(self, names: set[str]) -> set[str]:
+        return names.intersection(self.behavior_names)
+
     async def behavior_page(self, cursor: str | None, limit: int) -> dict[str, Any]:
         if cursor is not None and cursor not in self.behavior_names:
             raise BridgeError("invalid_request", "Behavior cursor is invalid or expired")
@@ -844,7 +863,7 @@ class FakeBackend:
     ) -> dict[str, Any]:
         name = payload["name"]
         if name not in self.behavior_names:
-            raise BridgeError("unsupported", "Installed behavior unavailable", 422)
+            raise BridgeError("unsupported", f"Behavior is not installed: {name}", 422)
         if name in self.running_behaviors:
             raise BridgeError("resource_busy", "The native behavior is already running", 409)
         result = await self._execute(

@@ -273,12 +273,12 @@ async def test_priority_stop_closes_controls_and_prevents_updates_while_pending(
         assert (await wait_operation(client, oid, headers))["status"] == "cancelled"
 
 
-async def test_physical_hold_gate_and_fresh_preconditions(rig):
+async def test_missing_native_hold_and_fresh_preconditions(rig):
     async with rig() as (client, core, backend):
         _, headers = await ready(client, core)
-        core.info["joint_controls"] = {"available": False, "reason": "hardware_hold_unverified"}
+        core.info["joint_controls"] = {"available": False, "reason": "native_hold_unavailable"}
         capability = core.capabilities()["features"]["motion.joint_setpoints"]
-        assert capability == {"status": "unavailable", "reason": "hardware_hold_unverified"}
+        assert capability == {"status": "unavailable", "reason": "native_hold_unavailable"}
         response = await client.put("/api/motion/joint_setpoints", headers=headers, json=target())
         assert response.status_code == 422
         core.info["joint_controls"]["available"] = True

@@ -73,6 +73,7 @@ MOTION_ACTIONS = CONFIGURATION_KINDS | {"motion.posture_change", "motion.move"}
 PLAIN_SPEECH = "speech.utterance"
 ANIMATED_SPEECH = "speech.animated_utterance"
 SPEECH_KINDS = {PLAIN_SPEECH, ANIMATED_SPEECH}
+SPEECH_RESTORE_TIMEOUT_SECONDS = 8.0
 BEHAVIOR_RUN = "behavior.run"
 OUTPUT_KINDS = SPEECH_KINDS | {BEHAVIOR_RUN, PLAYBACK_KIND}
 SPEECH_RANGES = {
@@ -320,8 +321,15 @@ class Core:
             changed = data["connection"] != self.connection or data.get(
                 "agent_instance_id"
             ) != self.info.get("agent_instance_id")
+            if not changed and data == self.info:
+                return
+            previous = self.capabilities() if not changed else None
+            speech_changed = self.info.get("speech") != data.get("speech")
             self.info = data
             if not changed:
+                capabilities = self.capabilities()
+                if speech_changed or capabilities != previous:
+                    self.emit("robot.capabilities_changed", capabilities)
                 return
             self.connection = data["connection"]
             self.generation += 1
@@ -1403,7 +1411,7 @@ class Core:
                 if animated_available
                 else animated.get("reason") or "not_connected_or_discovered",
             },
-            "animated_languages": [speech["default_language"]] if animated_available else [],
+            "animated_languages": list(speech.get("languages", [])) if animated_available else [],
             "languages": list(speech.get("languages", [])),
             "voices": list(speech.get("voices", [])),
             "default_language": speech.get("default_language"),
@@ -1491,8 +1499,7 @@ class Core:
         payload = {
             "text": text,
             "animated": animated,
-            "language": body.get("language", speech.get("default_language")),
-            "voice": body.get("voice", speech.get("default_voice")),
+            **{key: body[key] for key in ("language", "voice") if key in body},
             **{name: body.get(name, options["default"]) for name, options in SPEECH_RANGES.items()},
         }
         resources = ["speech.output"]
@@ -1507,10 +1514,6 @@ class Core:
                         "reason": options["animated"]["reason"],
                     },
                 )
-            if payload["language"] not in options["animated_languages"]:
-                raise BridgeError(
-                    "unsupported", "Animated speech uses the current native language", 422
-                )
             resources.extend(self.expression_resources(ready=ready))
         return FiniteCommand(
             ANIMATED_SPEECH if animated else PLAIN_SPEECH,
@@ -1521,7 +1524,12 @@ class Core:
 
     def expression_resources(self, *, ready: bool = True) -> list[str]:
         joints = ["joint." + item["name"] for item in self.info.get("joints", [])]
-        self.require_joint_motion(joints, ready=ready)
+        if ready:
+            motion = self.state(["motion"])["groups"]["motion"]
+            if motion["quality"] != "fresh" or not motion["value"]["awake"]:
+                raise BridgeError(
+                    "precondition_failed", "Animated speech requires fresh awake state", 409
+                )
         return ["locomotion", *joints, *self.light_resources()]
 
     def light_resources(self) -> list[str]:
@@ -1567,7 +1575,7 @@ class Core:
     def behavior_run(self, session: Session, body: dict[str, Any]) -> dict[str, Any]:
         return self.submit_command(session, self.prepare_behavior(body))
 
-    def prepare_behavior(self, body: dict[str, Any], *, ready: bool = True) -> FiniteCommand:
+    def prepare_behavior(self, body: dict[str, Any]) -> FiniteCommand:
         if self.connection != "connected":
             raise BridgeError("robot_unavailable", "Robot is not connected", 503)
         support = self.behavior_support()
@@ -1581,7 +1589,9 @@ class Core:
         resources = [
             "behaviors.execution",
             "speech.output",
-            *self.expression_resources(ready=ready),
+            "locomotion",
+            *("joint." + joint["name"] for joint in self.info.get("joints", [])),
+            *self.light_resources(),
         ]
         return FiniteCommand(BEHAVIOR_RUN, resources, body)
 
@@ -1590,7 +1600,7 @@ class Core:
             "connection_generation": self.generation,
             "items": gesture_variants(
                 {joint["name"]: joint for joint in self.info.get("joints", [])},
-                self.info.get("gestures_verified", False),
+                self.info.get("gestures_available", False),
                 self.connection == "connected",
             ),
         }
@@ -1611,7 +1621,7 @@ class Core:
         names = variants[side]
         joints = self.info.get("joints", [])
         catalog = {joint["name"]: joint for joint in joints}
-        support = gesture_support(names, catalog, self.info.get("gestures_verified", False), True)
+        support = gesture_support(names, catalog, self.info.get("gestures_available", False), True)
         if support["status"] != "available":
             raise BridgeError("unsupported", "Gesture unavailable", 422, support)
         resources = gesture_resources(names, catalog)
@@ -1686,6 +1696,20 @@ class Core:
             else self.run_native(op, command.payload)
         )
         return copy.deepcopy(op.public)
+
+    def require_walking_state(self) -> None:
+        chains = self.info.get("chains", {})
+        legs = chains.get("LLeg", []) + chains.get("RLeg", [])
+        if not legs:
+            raise BridgeError("unsupported", "Walking leg joints unavailable", 422)
+        self.require_joint_motion(["joint." + name for name in legs])
+        if self.samples["motion"]["value"]["locomotion_active"]:
+            raise BridgeError(
+                "resource_busy",
+                "Native locomotion already active",
+                409,
+                {"reason": "native_locomotion_active"},
+            )
 
     def require_joint_motion(self, resources: list[str], *, ready: bool = True) -> None:
         targets = {resource.removeprefix("joint.") for resource in resources}
@@ -1793,7 +1817,9 @@ class Core:
                             "precondition_failed", "Fresh joint and motion state required", 409
                         )
                     if not state["motion"]["value"]["awake"] or any(
-                        state["joints"]["value"]["stiffness"].get(name, 0) <= 0 for name in names
+                        (state["joints"]["value"]["stiffness"].get(name) or 0) <= 0
+                        for name in names
+                        if name not in ("LHand", "RHand")
                     ):
                         raise BridgeError(
                             "precondition_failed",
@@ -1818,9 +1844,7 @@ class Core:
                 if move["speed"] < catalog["minimum_speed"]:
                     raise BridgeError("unsupported", "Speed below native frequency range", 422)
                 if ready:
-                    self.require_joint_motion(resources[:-1])
-                    if self.samples["motion"]["value"]["locomotion_active"]:
-                        raise BridgeError("resource_busy", "Native locomotion already active", 409)
+                    self.require_walking_state()
                 payload["move"] = move
                 operation_kind = "motion.move"
         retained = (
@@ -2125,6 +2149,7 @@ class Core:
             async with asyncio.timeout(self.settings.backend_timeout_seconds):
                 result = await self.backend.stop(operation_id=op.public["id"])
                 result = await self.settle_control_stops(result, [op])
+            await self.settle_speech_stops(result)
             if self.stop_confirmed(op, result):
                 self.finish_stopped(op, result)
                 return True
@@ -2150,6 +2175,31 @@ class Core:
         for manager in self.control_lifetimes.values():
             await manager.settle_stop(stopped, operations)
         return stopped
+
+    async def settle_speech_stops(self, stopped: dict[str, Any]) -> None:
+        # NAOqi has acknowledged the stop. The normal command reply confirms
+        # voice restoration and owns the resources until that reply arrives.
+        ids = stopped.pop("settling_speech_ids", [])
+        deadline = asyncio.get_running_loop().time() + SPEECH_RESTORE_TIMEOUT_SECONDS
+        for oid in ids:
+            op = self.operations.get(oid)
+            if op is None or op.public["connection_generation"] != self.generation:
+                continue
+            try:
+                async with asyncio.timeout_at(deadline):
+                    await op.done.wait()
+            except TimeoutError:
+                return
+            result = op.public.get("result") or {}
+            if (
+                op.public["connection_generation"] == self.generation
+                and op.public["status"] == "cancelled"
+                and result.get("stop_confirmed")
+            ):
+                stopped["unresolved_ids"].remove(oid)
+                if oid not in stopped["confirmed_ids"]:
+                    stopped["confirmed_ids"].append(oid)
+                stopped.setdefault("results", {})[oid] = result
 
     def stop_confirmed(self, op: Operation, stopped: dict[str, Any]) -> bool:
         # A fresh agent's early-stop tombstone cannot establish an old native outcome.
@@ -2364,6 +2414,7 @@ class Core:
                 fenced = await self.backend.fence(sid)
                 stopped = await self.backend.stop(session_id=sid)
                 stopped = await self.settle_control_stops(stopped, affected)
+            await self.settle_speech_stops(stopped)
         except Exception:
             fenced = False
             stopped = {"confirmed_ids": [], "unresolved_ids": []}
@@ -2548,6 +2599,7 @@ class Core:
                     else await self.backend.stop()
                 )
                 stopped = await self.settle_control_stops(stopped, list(self.operations.values()))
+            await self.settle_speech_stops(stopped)
         except Exception as exc:
             stop_error = exc
             stopped = {"confirmed_ids": [], "unresolved_ids": []}
@@ -2638,6 +2690,7 @@ class Core:
             async with asyncio.timeout(self.settings.backend_timeout_seconds):
                 result = await self.backend.stop(motion_scope=scope, operation_ids=ids)
                 result = await self.settle_control_stops(result, affected)
+            await self.settle_speech_stops(result)
         except Exception:
             result = {"confirmed_ids": [], "unresolved_ids": []}
         for op in affected:

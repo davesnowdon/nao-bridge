@@ -1,5 +1,7 @@
 # Project decisions
 
+- Animated speech and installed behaviour runs are standard robot functions. Enable them when their native prerequisites are available. Track physical cancellation evidence separately and report an uncertain stop as unknown.
+
 - The replacement API has no v1, FluentNao, or existing application compatibility requirement. FluentNao is inspiration, not a public contract. Prefer a small, coherent API for common robot tasks over exposing every NAOqi method.
 - Events use SSE without historical replay in the first contract; reconnect reports a gap and fresh state. Commands use HTTP. No required MQTT or extra container.
 - The language-neutral HTTP/SSE contract is authoritative; Python is its first client. Keep robot semantics/defaults on the server and document client lifecycle behavior independently of Python. Future Rust/other clients are design considerations, not implementation scope for the four increments.
@@ -14,6 +16,7 @@
 - Prose in `docs/` and the READMEs follows [docs/style-guide.md](docs/style-guide.md): British spelling in prose, American in identifiers, no em dashes, no serial comma. Vale checks it; `.vale.ini` has the command.
 - Use uv for project runtimes/dependencies; do not depend on a developer’s pyenv setup. The API process must never inherit the agent’s legacy library paths.
 - Software work through increment 2 and further work possible without a robot is authorized. Track progress in [docs/increment-2-status.md](docs/increment-2-status.md). Keep `hardware_verified: false`; do not advertise motion/hold safety on the strength of fake or loopback tests.
+- Enable implemented functions when the robot provides their native services. Track physical test evidence separately from availability. Exercise production driver discovery against the SDK fixture so an artificial hardware restriction cannot pass fake-only tests.
 - Hardware compatibility targets include NAO6/NAOqi 2.8 and NAOv5/NAOqi 2.1. Verify SDK changes against both; success on one firmware generation does not establish the other.
 
 - New applications must work without bridge reconfiguration: allow browser origins by default with CORS support; do not add a per-app allowlist. The container runs without client credentials or a required data volume. Sessions, operations, subscriptions, retry keys and resource ownership are process-local; API restart starts empty and never replays commands. Retain agent restart supervision. A mounted asset directory retains recording files/metadata across container replacement; it must never restore sessions or robot commands.

@@ -42,12 +42,12 @@ async def test_tracker_unknown_preserves_resource_and_disconnected_gate(rig):
         await core.fresh_state(["joints", "motion"], 250, 1000)
         core.info["face_tracker"] = {
             "available": False,
-            "reason": "hardware_tracker_stop_unverified",
+            "reason": "native_head_control_unavailable",
         }
         denied = await client.post("/api/vision/trackers", json={}, headers=headers)
         assert (
             denied.status_code == 422
-            and denied.json()["error"]["details"]["reason"] == "hardware_tracker_stop_unverified"
+            and denied.json()["error"]["details"]["reason"] == "native_head_control_unavailable"
         )
         core.info["face_tracker"] = {"available": True, "reason": None}
         backend.fail_next = "unknown"

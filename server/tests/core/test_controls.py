@@ -234,10 +234,10 @@ def test_hold_is_deferred_until_priority_native_stops_have_finished(engine, cont
     assert len(driver.held) == 1
 
 
-def test_unverified_driver_refuses_control_before_any_native_work(engine, controls):
+def test_missing_native_hold_refuses_control_before_any_native_work(engine, controls):
     manager, driver, _, _, _, _ = engine
     driver.supported = False
-    with pytest.raises(controls.ControlError, match="hardware acceptance"):
+    with pytest.raises(controls.ControlError, match="Native joint control unavailable"):
         manager.submit(request())
     assert not manager.records and not driver.sent
 

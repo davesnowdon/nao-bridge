@@ -116,9 +116,9 @@ def check_native_sampling():
         if entry
     )
     script = """
-import sys, threading
+import sys, threading, time
 sys.path.insert(0, '/opt/nao-bridge/agent')
-from native import FixtureDriver, NativeDriver
+from native import FixtureDriver, NativeDriver, FixtureSpeech
 from motion import FixtureMotion
 from sampling import GroupSampler
 from wire import monotonic
@@ -133,18 +133,82 @@ def delayed(self, names, measured):
             raise RuntimeError('fixture blocked past deadline')
     return original(self, names, measured)
 FixtureMotion.getAngles = delayed
-class HardwareMicrophoneGate(FixtureDriver):
-    microphone_callbacks_verified = NativeDriver.microphone_callbacks_verified
+
+selecting, resume_selection = threading.Event(), threading.Event()
+original_set_voice = FixtureSpeech.setVoice
+def delayed_set_voice(self, voice):
+    if voice == 'fixture-japanese' and freeze_selection[0]:
+        selecting.set()
+        if not resume_selection.wait(2):
+            raise RuntimeError('fixture voice selection timed out')
+    original_set_voice(self, voice)
+freeze_selection = [False]
+FixtureSpeech.setVoice = delayed_set_voice
+
+allow_catalogue = threading.Event()
+original_voices = FixtureSpeech.getAvailableVoices
+def startup_voices(self):
+    if not allow_catalogue.is_set():
+        raise RuntimeError('speech voices still loading')
+    return original_voices(self)
+FixtureSpeech.getAvailableVoices = startup_voices
 
 seen = []
-driver = HardwareMicrophoneGate(lambda *args: None)
+endpoint = FixtureDriver(lambda *args: None)
+driver = NativeDriver(endpoint.endpoint, lambda *args: None)
 worker = None
 try:
     description = driver.connect()
-    assert description['microphone'] is False and driver.microphone is None
-    assert description['microphone_reason'] == 'hardware_microphone_callbacks_unverified'
+    assert description['microphone'] and driver.microphone is not None
+    assert description['gestures_available'] and description['joint_controls']['available']
+    assert description['velocity_control']['available'] and description['face_tracker']['available']
     assert description['speaker_sample_rate_hz'] == 22050
-    print('Native microphone gate: capture unavailable while speaker remains available')
+    print('Production driver discovered audio, gestures, joint controls, velocity and tracking')
+    assert driver.connected() and not description['speech']['available']
+    session = driver.session
+    assert driver.sample_readers()['motion']()['awake']
+    assert description['cameras']
+    allow_catalogue.set()
+    deadline = monotonic() + 5
+    while not driver.description['speech']['available']:
+        assert monotonic() < deadline, 'speech discovery did not recover'
+        driver.refresh_speech()
+        time.sleep(0.01)
+    assert driver.connected() and driver.session is session
+    print('Native speech startup: motion and camera available; voices recovered on same session')
+    endpoint.motion_impl.stiffness['LHand'] = 0
+    driver.locomotion.prepare_walk()
+    driver.prepare_animated_speech({})
+    assert endpoint.motion_impl.stiffness['LHand'] == 0
+    speech = endpoint.work_impl
+    base = {'text': 'Voice test', 'volume': 0.5, 'rate': 1.0}
+    for selection in [{'voice': 'fixture-japanese'}, {'animated': True, 'language': 'Japanese'}]:
+        assert driver.speak(dict(base, **selection)).value(3000) is None
+        assert speech.last_selection == ('fixture-japanese', 'Japanese'), speech.last_selection
+        assert speech.getVoice() == 'default'
+    calls = speech.calls
+    mismatch = driver.speak(dict(base, voice='fixture-japanese', language='English')).value(3000)
+    assert 'selection_error' in mismatch and speech.calls == calls
+    assert speech.getVoice() == 'default'
+    blocked = driver.speak(dict(base, text='[fixture:block]', voice='fixture-japanese'))
+    deadline = monotonic() + 2
+    while speech.calls == calls and monotonic() < deadline:
+        time.sleep(0.01)
+    assert speech.calls == calls + 1 and speech.getVoice() == 'fixture-japanese'
+    driver.stop()
+    blocked.value(4000)
+    assert speech.getVoice() == 'default'
+    freeze_selection[0] = True
+    calls = speech.calls
+    pending = driver.speak(dict(base, voice='fixture-japanese'))
+    assert selecting.wait(1)
+    driver.stop()
+    resume_selection.set()
+    pending.value(4000)
+    assert speech.calls == calls and speech.getVoice() == 'default'
+    driver.speak(base).value(3000)
+    assert speech.last_selection == ('default', 'English')
+    print('Native speech: voice selection, animated language, mismatch and restoration passed')
     sampler = GroupSampler(lambda kind, data: seen.append(data), monotonic)
     sampler.configure(driver.sample_readers())
     blocking[0] = True
@@ -171,7 +235,7 @@ finally:
     if worker:
         worker.join(4)
     driver.close()
-    driver.server.close()
+    endpoint.server.close()
 """
     result = subprocess.check_output(
         ["/opt/legacy/bin/python2.7", "-c", script], env=agent_env, text=True, timeout=15
@@ -395,7 +459,8 @@ safety.connect(server.endpoints()[0])
 try:
     motion, stop_motion = client.service('ALMotion'), safety.service('ALMotion')
     call = lambda obj, method, *args: getattr(obj, method)(*args, **{'_async': True}).value(1000)
-    adapter = Locomotion(motion, stop_motion, ['LLeg', 'RLeg'], call, monotonic)
+    adapter = Locomotion(motion, stop_motion, ['LLeg', 'RLeg', 'LHand'],
+                         ['LLeg', 'RLeg'], call, monotonic)
     observation = Odometry(motion, call)
     before = observation.sample()
     assert before['pose'] == {'x': 0., 'y': 0., 'yaw': 0.}
@@ -565,7 +630,6 @@ async def check_native_controls():
             assert exc.code == "control_ended"
         else:
             raise AssertionError("Priority cancellation allowed a late creation")
-        speech = info["speech"]
         for number in range(4):
             blocked.append(
                 asyncio.create_task(
@@ -576,8 +640,6 @@ async def check_native_controls():
                             "text": "[fixture:block]",
                             "volume": 0.5,
                             "rate": 1,
-                            "language": speech["default_language"],
-                            "voice": speech["default_voice"],
                         },
                     )
                 )
@@ -1129,6 +1191,36 @@ try:
         interrupted = probe.wait(animation)
         assert interrupted["status"] == "cancelled", interrupted
         assert interrupted["result"]["animated"] and interrupted["result"]["stop_confirmed"]
+        for selection in (
+            {"voice": "fixture-japanese"},
+            {"animated": True, "language": "Japanese"},
+        ):
+            for stop_all in (False, True):
+                speech = probe.request(
+                    "POST",
+                    "/api/speech/utterances",
+                    {"text": "[fixture:block]", **selection},
+                    status=202,
+                )
+                path = "/api/operations/" + speech["id"]
+                until(
+                    lambda path=path: probe.request("GET", path)["status"] == "running", timeout=2
+                )
+                time.sleep(0.15)
+                if stop_all:
+                    stop = probe.request("POST", "/api/robot/stop", {}, status=202)
+                    stopped = probe.wait(stop)
+                    assert stopped["status"] == "succeeded", stopped
+                else:
+                    probe.request("POST", path + "/cancel", {}, status=202)
+                interrupted = probe.wait(speech)
+                assert (
+                    interrupted["status"] == "cancelled" and interrupted["result"]["stop_confirmed"]
+                ), interrupted
+                fresh = probe.request(
+                    "POST", "/api/speech/utterances", {"text": "Ready"}, status=202
+                )
+                assert probe.wait(fresh)["status"] == "succeeded"
     finally:
         cleanup = probe.request("POST", "/api/sessions/" + probe.session + "/close", {}, status=202)
         assert probe.wait(cleanup)["status"] == "succeeded"

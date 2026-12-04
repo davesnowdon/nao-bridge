@@ -161,7 +161,8 @@ pi radians rotation. Speed defaults to 0.3 of the discovered default step
 frequency. Values must be positive, at most one and within the discovered
 frequency bounds. Physical velocity depends on the native gait and surface.
 
-The robot must be awake, idle and have stiff joints with fresh observations.
+Walking requires fresh observations of an awake, idle robot and positive stiffness
+in its discovered leg joints. Its hands and arms can be relaxed.
 Prepare it explicitly before a move. Walking reserves locomotion and the body
 joints so concurrent joint, posture and autonomy commands cannot interfere.
 The bridge leaves native safeguards enabled. A successful operation reports
@@ -270,7 +271,8 @@ expiring, cancelling or revoking a session never implicitly relaxes the robot.
 
 `POST /motion/posture_changes` accepts `{"name":"StandInit","speed":0.4}`.
 Use a discovered posture name; speed is a ratio in (0,1], default 0.4. Posture
-changes require fresh state, an awake robot and stiff joints. They temporarily
+changes require fresh state, an awake robot and stiff body joints apart from the
+two hand grippers. They temporarily
 own all joints and locomotion. A native `false` result is reported as a failed
 operation, not a reached posture.
 
@@ -336,8 +338,8 @@ clients use the same route. See the [client lifecycle](../clients/python/README.
 ## Velocity control
 
 Check `features["motion.velocity"]` and the `velocity_control` capability
-metadata. This feature is available in the software fixtures. Physical robots
-report `hardware_velocity_stop_unverified` until measured acceptance passes.
+metadata. The native driver advertises velocity when it discovers locomotion
+and the independent stop connection.
 
 ```http
 PUT /api/motion/velocity
@@ -350,8 +352,8 @@ Content-Type: application/json
 The target is robot-relative. `x` is forward and `y` is left in m/s. `yaw` is
 counterclockwise in rad/s. Supply a full target on each update. A missing axis
 defaults to zero. The initial fixture bounds are a planar speed norm of
-0.10 m/s and a yaw rate magnitude of 0.40 rad/s. A live session and fresh,
-awake and stiff motion state are required to start.
+0.10 m/s and a yaw rate magnitude of 0.40 rad/s. A live session and fresh
+observations of an awake, idle robot with stiff leg joints are required to start.
 
 Sequence zero creates one `motion.velocity_control` Operation that reserves
 locomotion and the body joints. Each PUT returns 202 with the same operation
@@ -393,8 +395,8 @@ Four ordinary native operations can be active at once, including unknown outcome
 that still own resources. Admission rejects excess work instead of accumulating
 stale commands. Disjoint motion and speech can run concurrently. Targeted cancel,
 session cleanup and priority stop attempt native interruption; uncertainty retains
-quarantine. None of these paths removes stiffness. This is not a verified
-controlled-hold implementation; interactive setpoints remain unavailable.
+quarantine. These paths preserve stiffness. [Joint controls](#interactive-joint-controls)
+use measured targets on expiry and read back the commanded angles.
 
 Python supplies `motion.move_joints(...)`, `.head(yaw=..., pitch=...)`,
 `.hand("left", openness=...)`, and `.play(trajectory)`. Head angles are radians and
@@ -428,8 +430,8 @@ dispatch. A completed operation reports the planned trajectory duration.
 
 Cancellation requests scoped joint stop and checks that the interpolation
 has ended. The robot can stop at an intermediate pose. An unconfirmed stop
-retains the joint resources. Physical gesture execution stays gated pending
-hardware acceptance.
+retains the joint resources. Check the gesture catalogue for the available sides
+and joints on this robot.
 
 ### Replacing a finite move
 
@@ -478,8 +480,10 @@ SSE sampling subscriptions and use the shared producer.
 {"settings":{"life_state":"disabled","basic_awareness":false,"breathing":false}}
 ```
 
-The allowed life targets are `disabled` and `solitary`; observed states also include
-`interactive` and `safeguard`. A native safeguard state cannot be overridden.
+NAOqi accepts `disabled` and `solitary` as direct Life targets. NAOqi enters
+`interactive` when it focuses an interactive activity and enters `safeguard`
+when the robot detects a critical condition. Both appear in observations.
+[NAOqi Life states](https://fileadmin.cs.lth.se/robot/nao/doc/naoqi/core/autonomouslife_advanced.html)
 Discovered ability settings are `basic_awareness`, `background_movement`,
 `listening_movement`, `speaking_movement` and `autonomous_blinking`. `breathing` and
 `idle_posture` control Body animations. On older firmware without ability controls,
@@ -600,10 +604,28 @@ Both Python clients offer `lights.groups()`, `lights.state()`, and
 
 `GET /speech/options` reports available languages and voices, defaults,
 volume and rate bounds, plus availability of animated speech for the current
-connection generation. Both Python clients expose this as `speech.options()`
-without creating a session. The native backend currently exposes the discovered
-default voice. It can speak in the reported plain-speech languages with local
-volume and rate controls.
+connection generation. During cold boot, motion, cameras and sensors can be
+available while the speech catalogue is still loading. Read speech options again
+on the same session. The agent retries speech discovery on the same connection
+with a delay that grows from one to 30 seconds. Initial connection still requires
+the native memory service. Both Python clients expose this as `speech.options()`
+without creating a session. Use an installed voice name from `voices` for one
+utterance, for example `nao.speech.say(text, voice=voice_name)`. A voice
+selects its own language. If you supply both fields they must agree. For
+animated speech you can also select a language alone. The agent restores
+the previous voice after a temporary change and checks both voice and language.
+Cancellation keeps the utterance’s resources until restoration is confirmed.
+If confirmation takes longer than eight seconds after the native stop, the
+bridge reports an unknown outcome. A later confirmed completion can resolve it.
+
+While the robot is disconnected, `POST /speech/utterances` returns HTTP 503.
+If it is connected but speech is unavailable, the route returns HTTP 422.
+Neither response queues an utterance. For a startup greeting, poll
+`GET /speech/options` until `support.status` is `available`, then submit
+the utterance once. The [Python example](../README.md#use-the-python-client)
+shows a bounded wait. Clients with an event subscription can also read the
+options again on `robot.capabilities_changed`. Speech discovery can emit this
+event while the connection generation stays the same.
 
 `POST /speech/utterances` defaults to plain speech, volume `0.5`, rate `1.0`,
 and the discovered language and voice. Volume ranges from 0 to 1. Rate ranges
@@ -614,15 +636,15 @@ animated utterances.
 To use contextual gestures, pass `animated: true` in HTTP or
 `animated=True` in `speech.say()`. Check the `animated` availability and
 `animated_languages` list in speech options. Animated speech also needs fresh
-state showing an awake robot and stiff joints. It requests neither wake nor
-stiffness. The resulting `speech.animated_utterance` Operation owns speech
+motion state showing an awake robot. NAOqi selects contextual gestures with the
+current stiffness settings. The bridge does not wake the robot or stiffen relaxed joints. The resulting `speech.animated_utterance` Operation owns speech
 output, locomotion and all discovered joint and light resources.
 
 Cancel and all-motion stop can target animated speech. Confirmation requires
 audio stop, native motion stop and a settled utterance. The bridge reports an
-unknown outcome and retains resources if confirmation is missing. The
-animated mode is enabled in the fixtures and remains gated on physical
-robots pending acceptance.
+unknown outcome and retains resources if confirmation is missing. Animated speech is available by default when discovery finds the required
+native speech, motion and locomotion services. Physical acceptance is
+pending on both generations. [Hardware check](hardware-acceptance.md#animated-speech)
 
 ## Autonomy profiles
 
@@ -673,7 +695,7 @@ catalogue again before relying on the running list.
 When execution is available, send `{"name": "installed-package/behavior"}`
 to `POST /behaviors/runs` with an active session. The agent rechecks the
 installation and refuses to take over a behaviour already running on the
-robot. Runs require fresh awake and stiff motion state. The
+robot. Each installed behaviour manages its own motion requirements. The
 `behavior.run` Operation reserves behaviour execution, speech output,
 locomotion and all discovered joint and light resources. Policies that
 pause vocabulary listening during output also apply to an installed behaviour.
@@ -683,9 +705,13 @@ longer running.
 Cancel or issue an all-motion or robot stop to request a scoped native stop
 of bridge-owned behaviour work. Confirmation requires that the native stop
 returns, the run call settles and the named behaviour is reported inactive.
-An unresolved run retains its resources. Physical execution stays gated
-pending hardware verification. Discovery and running-set observations can
-still be available.
+An unresolved run retains its resources. The standard container enables runs when
+the native behaviour manager and its stop connection are available. Direct runs
+and sequence validation check installation with NAOqi, including names outside
+the paginated snapshot. For a direct run, follow the returned operation.
+A missing name fails with `unsupported`. A behaviour already running fails
+with `resource_busy`. An SDK error after dispatch can leave the outcome
+unknown. The operation includes the diagnostic from NAOqi when available.
 
 Both Python clients expose `behaviors.list(cursor=..., limit=...)` and
 `behaviors.run(name)`.
@@ -1164,9 +1190,8 @@ robot stop request teardown.
 The agent requires the native tracker to be idle in Head mode with no arm
 effector. It creates its own face registration and removes it during teardown.
 Confirmed stop reports a fresh measured head hold when tracking ran.
-Unconfirmed cleanup keeps the head joints quarantined. The pinned fixture
-enables tracking for software verification. Physical robot capability remains
-disabled pending hardware acceptance.
+Unconfirmed cleanup keeps the head joints quarantined. Discovery checks
+for the native tracker and the motion services needed for a head hold.
 
 ## Camera video recording
 
@@ -1215,11 +1240,9 @@ recording ownership and close rules. Both Python clients expose
 ## Microphone recording
 
 Check `recordings.microphone` in capabilities. It requires a discovered audio
-device and enabled asset storage. Physical robots currently report
-`hardware_microphone_callbacks_unverified` when the audio device is discovered.
-The fake backend and the pinned SDK fixture support capture. Speaker playback
-has a separate capability. Create an available recording through the same
-session-owned endpoint.
+device and enabled asset storage. The robot must be able to send audio callbacks
+to the bridge. Setup, missing audio or unconfirmed cleanup can fail a recording.
+Speaker playback has a separate capability.
 
 ```json
 {"source":{"kind":"microphone"},"duration":5,"max_bytes":262144}
