@@ -144,6 +144,8 @@ entry points for three common v1 tasks.
   plays trajectories; and downloads sample and media recordings.
 - [Wanderer](examples/wanderer/README.md) reacts to live observations, takes
   bounded steps and saves photos alongside pose metadata.
+- [Keyboard drive](examples/keyboard/README.md) walks or turns while you hold a
+  key and requests a stop when you release it.
 - [Presentation](examples/presentation/README.md) validates and runs a sequence
   with speech, a gesture and lights in parallel.
 

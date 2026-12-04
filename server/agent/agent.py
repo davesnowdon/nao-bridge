@@ -99,7 +99,11 @@ class Agent(object):
         self.people_cleanup = None
         self.description = {"connection": "connecting", "reason": "starting"}
         endpoint = "tcp://%s:%s" % (os.environ["NAO_ROBOT_ADDRESS"], os.environ["NAO_ROBOT_PORT"])
-        self.driver = FixtureDriver(self.observe, self.lock) if os.environ.get("NAO_AGENT_BACKEND") == "native-fixture" else NativeDriver(endpoint, self.observe, self.lock)
+        if os.environ.get("NAO_AGENT_BACKEND") == "native-fixture":
+            self.driver = FixtureDriver(self.observe, self.lock)
+        else:
+            self.driver = NativeDriver(endpoint, self.observe, self.lock,
+                                       enable_animated_speech=os.environ.get("NAO_BRIDGE_ENABLE_ANIMATED_SPEECH") == "1")
         self.sampler = GroupSampler(self.observe, monotonic)
         self.controls = JointControls(self.driver, self.lock, monotonic,
                                       lambda function, *args: background(self.run_control, function, *args),

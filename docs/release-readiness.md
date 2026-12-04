@@ -17,9 +17,10 @@ contract. [Compatibility and lifecycle guide](client-contract.md)
 | Apple Silicon Docker Desktop | The image targets `linux/amd64`. | Emulation and native callback behaviour remain deferred. |
 
 Discovery continues to report `hardware_verified: false`. Hardware joint
-setpoints, velocity, head tracking, built-in gestures, animated speech,
+setpoints, velocity, head tracking, built-in gestures,
 installed behaviour execution and microphone capture remain gated where physical
 acceptance is missing.
+Animated speech has an explicit [hardware test opt-in](hardware-acceptance.md#animated-speech).
 Inspect each robot's capabilities for optional native services and sensor sources.
 [Baseline robot evidence](implementation-status.md) ·
 [Recorder gates](increment-2-status.md) · [Wanderer gates](increment-3-status.md) ·
@@ -39,7 +40,7 @@ state starts empty. [Build and deployment commands](../README.md#run-with-a-real
 CI exports the versioned HTTP/SSE bundle with the canonical schemas and raw
 workflow runner. The `nao-bridge-python-distributions` CI artefact contains the
 SDK wheel and source distribution, the Recorder and Wanderer wheels and the
-presentation example. The staging step installs the wheels in a clean
+presentation and keyboard drive examples. The staging step installs the wheels in a clean
 environment and checks the entry points and bundled Recorder browser assets.
 Installed workflows also captured and exported a Recorder pose, saved a Wanderer
 photo with pose metadata, and ran the animated presentation with eight completed
@@ -59,6 +60,10 @@ uv pip install --python .venv/bin/python distributions/*.whl
 .venv/bin/nao-bridge-wanderer --bridge http://127.0.0.1:3000
 .venv/bin/python examples/presentation/present.py --bridge http://127.0.0.1:3000
 ```
+
+For keyboard drive, install its graphical input dependency in that environment
+with `uv pip install --python .venv/bin/python pygame-ce` and start
+`.venv/bin/python examples/keyboard/drive.py` on a desktop.
 
 The installed Recorder serves its UI on `http://127.0.0.1:8123`. For a local
 staging rehearsal, run `uv run --project server --locked python

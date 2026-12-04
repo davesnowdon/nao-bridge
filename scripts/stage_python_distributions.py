@@ -32,6 +32,8 @@ def stage(directory: Path, *, offline: bool) -> None:
         wheels.append(str(matches[0]))
 
     for name in (
+        "examples/keyboard/drive.py",
+        "examples/keyboard/README.md",
         "examples/presentation/present.py",
         "examples/presentation/README.md",
         "examples/recorder/README.md",

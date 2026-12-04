@@ -621,8 +621,10 @@ output, locomotion and all discovered joint and light resources.
 Cancel and all-motion stop can target animated speech. Confirmation requires
 audio stop, native motion stop and a settled utterance. The bridge reports an
 unknown outcome and retains resources if confirmation is missing. The
-animated mode is enabled in the fixtures and remains gated on physical
-robots pending acceptance.
+fixtures enable animated speech. For a supervised hardware run, set
+`NAO_BRIDGE_ENABLE_ANIMATED_SPEECH=1` on the bridge container. Discovery still
+requires the native expression and motion services. Physical acceptance is
+pending on both generations. [Hardware check](hardware-acceptance.md#animated-speech)
 
 ## Autonomy profiles
 

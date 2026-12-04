@@ -56,7 +56,8 @@ locomotion. Animated utterances verify motion readiness before dispatch.
 Both software fixtures support animated speech. The native-container fixture
 exercised the documented local configuration and stopped independent fixture
 audio and motion before the operation reported cancellation. Physical
-availability remains gated. Both generations still need measured acceptance
+testing is available through the [animated speech opt-in](hardware-acceptance.md#animated-speech).
+Both generations still need measured acceptance
 for contextual movement, per-utterance audio settings and cancellation.
 The native backend currently exposes the discovered default voice. Guarded
 selection of other installed voices remains separate work.

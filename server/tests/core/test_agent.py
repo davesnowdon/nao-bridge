@@ -309,6 +309,35 @@ def test_stop_during_light_fade_waits_for_actual_completion(agent_module):
     assert agent.stop(stop)["results"]["fade"] == reply["result"]
 
 
+@pytest.mark.parametrize("opt_in", [False, True])
+def test_native_animated_speech_requires_opt_in_and_motion_services(
+    agent_module, monkeypatch, opt_in
+):
+    monkeypatch.setenv("NAO_AGENT_ROOT", "/unused")
+    monkeypatch.setenv("NAO_ROBOT_ADDRESS", "unused")
+    monkeypatch.setenv("NAO_ROBOT_PORT", "9559")
+    monkeypatch.setenv("NAO_AGENT_BACKEND", "naoqi")
+    monkeypatch.delenv("NAO_BRIDGE_ENABLE_ANIMATED_SPEECH", raising=False)
+    if opt_in:
+        monkeypatch.setenv("NAO_BRIDGE_ENABLE_ANIMATED_SPEECH", "1")
+    driver = agent_module.Agent().driver
+    driver.session = types.SimpleNamespace(
+        service=lambda *args, **kwargs: types.SimpleNamespace(value=lambda timeout: object())
+    )
+    driver.description = {"speech": {}}
+    driver.motion = driver.safety_motion = object()
+    driver.locomotion = types.SimpleNamespace(catalog={"available": True})
+    driver.discover_animated_speech()
+    assert driver.description["speech"]["animated"]["available"] is opt_in
+    assert not driver.behavior_stop_verified and not driver.velocity_stop_verified
+    driver.safety_motion = None
+    driver.discover_animated_speech()
+    assert driver.description["speech"]["animated"] == {
+        "available": False,
+        "reason": "native_service_unavailable",
+    }
+
+
 @pytest.mark.parametrize("unconfirmed", [None, "speech", "joints", "locomotion", "future"])
 def test_animated_speech_stop_requires_all_native_confirmations(agent_module, unconfirmed):
     agent = bare_agent(agent_module)

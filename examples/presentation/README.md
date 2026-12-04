@@ -21,7 +21,8 @@ uv run --project clients/python python examples/presentation/present.py --run
 ```
 
 Use `--bridge` to choose another endpoint. The bridge advertises whether it can
-run each action. The wave and animated speech currently require a fixture.
+run each action. The wave currently requires a fixture. To try animated
+speech on its own, use the [hardware check](../../docs/hardware-acceptance.md#animated-speech).
 On a robot where the actions are enabled, use a clear, stable surface and
 allow space for the robot to stand, wave and sit.
 

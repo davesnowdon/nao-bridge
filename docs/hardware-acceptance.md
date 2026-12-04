@@ -34,6 +34,27 @@ includes knee and hip angles, group quality and the hottest measured joint.
 Repeat the inspection after boot to see Life transitions since the bridge
 connected. These readings describe the robot at sample time.
 
+### Animated speech
+
+Add `-e NAO_BRIDGE_ENABLE_ANIMATED_SPEECH=1` before the image name in the
+[robot Docker command](../README.md#run-with-a-real-nao). This enables testing
+on either robot with the same image. Check `GET /api/speech/options` for
+`animated.status` and the current animated language. The ordinary container
+keeps physical animated speech disabled pending acceptance.
+
+With the robot awake, standing and clear to gesture, run this from the repository
+root. Use an idle robot with spontaneous movement disabled so you can identify
+the gestures.
+
+```sh
+uv run --project clients/python python scripts/check_animated_speech.py
+```
+
+Use `--bridge` to select another address. The script checks discovery, speaks
+a short phrase, then waits for you to interrupt a longer one. It checks the
+reported cancellation and asks whether both voice and gesture stopped before
+sending fresh speech. Repeat on each firmware generation.
+
 ### Probing a gated microphone
 
 With a freshly booted robot, run the following inside the normal bridge image

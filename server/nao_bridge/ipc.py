@@ -226,6 +226,9 @@ class AgentBackend:
                 "NAO_ROBOT_ADDRESS": self.settings.robot_address,
                 "NAO_ROBOT_PORT": str(self.settings.robot_port),
                 "NAO_AGENT_BACKEND": self.settings.backend,
+                "NAO_BRIDGE_ENABLE_ANIMATED_SPEECH": os.environ.get(
+                    "NAO_BRIDGE_ENABLE_ANIMATED_SPEECH", "0"
+                ),
             }
         )
         self.process = await asyncio.create_subprocess_exec(

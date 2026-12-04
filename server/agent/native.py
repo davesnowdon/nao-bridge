@@ -53,13 +53,13 @@ def contact_values(values):
 class NativeDriver(object):
     joint_hold_verified = False
     velocity_stop_verified = False
-    animated_speech_stop_verified = False
     behavior_stop_verified = False
     gestures_verified = False
     tracker_stop_verified = False
     microphone_callbacks_verified = False
 
-    def __init__(self, endpoint, observe, lock=None):
+    def __init__(self, endpoint, observe, lock=None, enable_animated_speech=False):
+        self.enable_animated_speech = enable_animated_speech
         self.endpoint = endpoint
         self.observe = observe
         self.session = None
@@ -320,7 +320,7 @@ class NativeDriver(object):
             self.animated_speech = None
         available = bool(self.animated_speech and self.motion and self.safety_motion
                          and self.locomotion and self.locomotion.catalog["available"])
-        enabled = available and self.animated_speech_stop_verified
+        enabled = available and self.enable_animated_speech
         self.description["speech"]["animated"] = {
             "available": enabled,
             "reason": None if enabled else (
@@ -639,7 +639,6 @@ class FixtureMemory(object):
 class FixtureDriver(NativeDriver):
     joint_hold_verified = True
     velocity_stop_verified = True
-    animated_speech_stop_verified = True
     behavior_stop_verified = True
     gestures_verified = True
     tracker_stop_verified = True
@@ -686,7 +685,8 @@ class FixtureDriver(NativeDriver):
         self.server.registerService("ALTracker", self.tracker_impl)
         self.server.registerService("ALLeds", self.lights_impl)
         self.server.registerService("ALBehaviorManager", self.behaviors_impl)
-        super(FixtureDriver, self).__init__(self.server.endpoints()[0], observe, lock)
+        super(FixtureDriver, self).__init__(self.server.endpoints()[0], observe, lock,
+                                            enable_animated_speech=True)
         self.last_touch = time.time()
 
     def connect(self):
