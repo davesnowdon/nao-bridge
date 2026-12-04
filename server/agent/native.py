@@ -50,6 +50,22 @@ def contact_values(values):
     return {"touch": touch, "touch_unavailable": unavailable}
 
 
+def threaded_future(function, *args):
+    # Leave qi's transport threads free for stop requests and reverse callbacks.
+    promise = qi.Promise()
+
+    def run():
+        try:
+            promise.setValue(function(*args))
+        except Exception as error:
+            promise.setError(sdk_message(error))
+
+    worker = threading.Thread(target=run)
+    worker.daemon = True
+    worker.start()
+    return promise.future()
+
+
 class NativeDriver(object):
     def __init__(self, endpoint, observe, lock=None):
         self.endpoint = endpoint
@@ -343,8 +359,7 @@ class NativeDriver(object):
             self.selecting_speech.add(stopped)
         tts, activity = self.tts, self.speech_activity
         try:
-            return getattr(qi, "async")(lambda: self.speak_selected(
-                tts, service, activity, text, payload, stopped))
+            return threaded_future(self.speak_selected, tts, service, activity, text, payload, stopped)
         except Exception:
             with self.speech_dispatch_lock:
                 self.selecting_speech.discard(stopped)
@@ -614,8 +629,10 @@ class FixtureSpeech(object):
         self.calls += 1
         self.stop_event.clear()
         self.memory.sources[SpeechActivity.events[0]].signal(1)
-        self.stop_event.wait(30 if "[fixture:block]" in text else 0.15)
+        return threaded_future(self._finish, 30 if "[fixture:block]" in text else 0.15)
 
+    def _finish(self, duration):
+        self.stop_event.wait(duration)
         self.memory.sources[SpeechActivity.events[2 if self.stop_event.is_set() else 1]].signal(1)
 
     def getAvailableLanguages(self):
@@ -654,7 +671,7 @@ class FixtureAnimatedSpeech(object):
         animation = threading.Thread(target=self.motion._run,
                                      args=(self.motion.names, duration, lambda: None))
         animation.start()
-        self.speech.say(text, self.speech.getLanguage())
+        self.speech.say(text, self.speech.getLanguage()).value()
         animation.join()
 
 
