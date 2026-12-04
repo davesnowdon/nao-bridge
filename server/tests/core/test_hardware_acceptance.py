@@ -35,6 +35,7 @@ def options(url, output=None, **overrides):
                 "hand_foot": False,
                 "hand_foot_only": False,
                 "sample_timing": False,
+                "with_sonar": False,
                 "container": "nao-bridge",
                 "rehearsal": True,
             }
@@ -199,22 +200,33 @@ def test_sampling_metrics_count_distinct_fresh_acquisitions():
             for name, stamp in zip(hardware.TIMING_GROUPS, stamps, strict=True)
         }
         samples.append(
-            {"state": {"bridge_time_ms": clock, "groups": groups}, "skipped_samples": int(stale)}
+            {
+                "state": {"bridge_time_ms": clock, "groups": groups},
+                "skipped_samples": int(stale),
+                "sent_bridge_ms": clock + 2,
+                "client_received_ms": clock + 10 * int(stale),
+            }
         )
     timing = hardware.sampling_metrics(samples, 10)
     assert timing["delivery_hz"] == 10 and timing["coalesced_samples"] == 1
+    assert timing["bridge_gap_max_ms"] == 100
+    assert timing["receipt_gap_max_ms"] == 110
+    assert timing["bridge_queue_p95_ms"] == 2
     assert timing["groups"]["sensors"] == {
         "fresh_frames": 3,
         "distinct_fresh_samples": 2,
         "observed_hz": 5.26,
         "age_p95_ms": 120,
+        "age_max_ms": 120,
+        "sample_gap_max_ms": 190,
     }
     assert timing["groups"]["joints"]["fresh_frames"] == 2
     assert timing["groups"]["joints"]["age_p95_ms"] == 40
     assert timing["all_groups_fresh_frames"] == 2 and timing["group_start_skew_p95_ms"] == 20
 
 
-async def test_sample_timing_rehearsal(socket_rig, tmp_path, monkeypatch):
+@pytest.mark.parametrize("with_sonar", [False, True])
+async def test_sample_timing_rehearsal(socket_rig, tmp_path, monkeypatch, with_sonar):
     monkeypatch.setattr(hardware, "TIMING_SECONDS", 0.7)
 
     async def no_questions(message):
@@ -223,9 +235,15 @@ async def test_sample_timing_rehearsal(socket_rig, tmp_path, monkeypatch):
     output = tmp_path / "timing"
     async with socket_rig() as (url, core, backend):
         assert (
-            await hardware.execute(options(url, output, sample_timing=True), ask=no_questions) == 0
+            await hardware.execute(
+                options(url, output, sample_timing=True, with_sonar=with_sonar), ask=no_questions
+            )
+            == 0
         )
         assert not backend.calls and not core.subscriptions and not core.streams
+        assert [call["enabled"] for call in backend.sonar_calls] == (
+            [True, False] if with_sonar else []
+        )
 
     summary = json.loads((output / "summary.json").read_text())
     assert summary["result"] == "REHEARSAL PASS"
@@ -233,6 +251,10 @@ async def test_sample_timing_rehearsal(socket_rig, tmp_path, monkeypatch):
     assert timing["elapsed_s"] >= 0.7 and timing["accepted_rate_hz"] == 10
     assert all(row["distinct_fresh_samples"] >= 2 for row in timing["groups"].values())
     assert timing["all_groups_fresh_frames"] and timing["group_start_skew_p95_ms"] >= 0
+    if with_sonar:
+        assert set(timing["groups"]) == {"sensors", "motion"}
+        assert timing["sensor_acquisition"]["distinct_samples"] >= 2
+        assert timing["sensor_acquisition"]["duration_p95_ms"] >= 0
 
 
 async def test_failed_request_is_recorded_and_never_retried(tmp_path):

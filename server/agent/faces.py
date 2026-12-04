@@ -107,6 +107,7 @@ class Detector(object):
         self.transition = threading.Lock()
         self.service = None
         self.subscriber = None
+        self.subscriber_lookup = None
         self.current = None
         self.enabled = self.closed = self.poisoned = False
         self.producer_id, self.revision, self.last_request = None, 0, None
@@ -182,7 +183,13 @@ class Detector(object):
                 if camera is None or config["camera"] not in (None, camera):
                     raise FaceError("unsupported", "Requested camera is not configured on the native detector")
             if self.subscriber is None:
-                self.subscriber = self.memory.subscriber(self.event, _async=True).value(500)
+                if self.subscriber_lookup is None:
+                    self.subscriber_lookup = self.memory.subscriber(self.event, _async=True)
+                try:
+                    self.subscriber = self.subscriber_lookup.value(500)
+                finally:
+                    if self.subscriber_lookup.isFinished():
+                        self.subscriber_lookup = None
             subscriber = self.subscriber
         except FaceError:
             raise

@@ -222,3 +222,25 @@ def test_poisoned_detector_allows_only_owned_cleanup_and_reuses_subscriber(adapt
     assert len(native.events) == 1
     assert native.calls.count(adapter_module.EVENT) == 1
     assert native.calls.count("unsubscribe") == 1
+
+
+def test_late_memory_subscriber_lookup_is_reused(adapter_module, monkeypatch):
+    native = Native(adapter_module)
+    subscriber = native.subscriber
+    lookups = []
+
+    def delayed_subscriber(*args, **kwargs):
+        future = subscriber(*args, **kwargs)
+        future.delayed = True
+        lookups.append(future)
+        return future
+
+    monkeypatch.setattr(native, "subscriber", delayed_subscriber)
+    for revision in (1, 2):
+        with pytest.raises(adapter_module.FaceError, match="Detector probe failed"):
+            native.adapter.configure(request(revision))
+    assert len(lookups) == 1
+    lookups[0].finish()
+    assert native.adapter.configure(request(3))["status"] == "active"
+    assert native.adapter.configure(request(4, enabled=False))["status"] == "stopped"
+    assert len(lookups) == 1

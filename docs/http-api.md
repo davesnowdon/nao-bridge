@@ -1168,9 +1168,11 @@ The recording follows the same `starting`, `recording`, `stopping`,
 `recording.camera` operation. A finalised `camera.video` asset uses
 `video/x-msvideo` and supports checksum verification and byte ranges.
 The asset metadata includes frame count, dropped frames, acquisition
-times in the bridge clock and an aggregate gap summary. AVI plays the
-retained frames at the selected constant rate. The metadata preserves
-loss information when playback duration is shorter than acquisition time.
+times in the bridge clock and an aggregate gap summary. The
+`muxer_finalized` flag reports whether FFmpeg closed the AVI cleanly.
+A partial file with this flag set to `false` may lack a complete index.
+AVI plays the retained frames at the selected constant rate. The metadata
+preserves loss information when playback duration is shorter than acquisition time.
 
 Compare `received_frames` (feed frames that reached this recording),
 `timestamped_frames` (received frames carrying a native timestamp),
@@ -1183,8 +1185,9 @@ even when the sequence numbers are consecutive.
 
 The duration limit starts at recording admission. A byte-limit or frame-gap
 failure keeps the frames already captured as a partial asset when the muxer
-can finalise them. A process crash can also leave a partial asset whose AVI
-index or trailer is incomplete. A cancelled recording follows the existing
+can finalise them. If the muxer receives no frames, the recording reports a
+failure with `asset_id: null`. A process crash can also leave a partial asset
+with an incomplete AVI index or trailer. A cancelled recording follows the existing
 recording ownership and close rules. Both Python clients expose
 `nao.recordings.camera(duration=..., frame_rate=...)`.
 
