@@ -180,7 +180,8 @@ def test_timed_out_cleanup_reuses_future_instead_of_requesting_duplicate_unsubsc
     assert native.fixture.getSubscribers() == [native.foreign]
 
 
-def test_feed_retries_duplicate_timestamp_before_the_next_full_period(monkeypatch):
+@pytest.mark.parametrize("capture_period", [0.2, 0.22])
+def test_feed_retries_duplicate_timestamp_before_the_next_full_period(monkeypatch, capture_period):
     now = 0.0
     reads = []
     published = []
@@ -195,9 +196,9 @@ def test_feed_retries_duplicate_timestamp_before_the_next_full_period(monkeypatc
 
     def latest(*args):
         reads.append(now)
-        # The robot's own cadence is slightly behind the first 5 Hz poll.
+        # The first 5 Hz slot falls just before the camera updates.
         return {
-            "source_time": int((now + 0.001) / 0.22),
+            "source_time": max(0, int((now - 0.22 + 1e-9) // capture_period) + 1),
             "acquisition_started": now,
         }, b"frame"
 
@@ -214,6 +215,8 @@ def test_feed_retries_duplicate_timestamp_before_the_next_full_period(monkeypatc
     assert [stamp for _, stamp in published] == [0, 1, 2, 3]
     assert reads[2] - reads[1] <= 0.051
     assert published[-1][0] < 0.8
+    if capture_period == 0.2:
+        assert reads == pytest.approx([0, 0.2, 0.25, 0.45, 0.65])
 
 
 def test_lost_authority_during_acquisition_discards_frame_and_releases_only_own_handle():
@@ -228,6 +231,41 @@ def test_lost_authority_during_acquisition_discards_frame_and_releases_only_own_
     assert len([call for call in native.calls if call[0] == "subscribeCamera"]) == 1
     with pytest.raises(camera.CameraError, match="authority"):
         adapter.capture({"camera": "top", "resolution": "320x240"})
+
+
+@pytest.mark.parametrize(("stall_seconds", "next_polls"), [(0.07, [0.4, 0.6]), (0.25, [0.6, 0.8])])
+def test_feed_keeps_its_cadence_after_one_late_poll(monkeypatch, stall_seconds, next_polls):
+    now = 0.0
+    stalled = False
+    polls = []
+
+    def sleep(duration):
+        nonlocal now, stalled
+        now += duration
+        if now >= 0.18 and not stalled:
+            stalled = True
+            now += stall_seconds
+
+    @contextmanager
+    def source(*args):
+        yield None, None
+
+    def frame(*args):
+        polls.append(now)
+        return {"source_time": int((now + 0.001) * 5), "acquisition_started": now}, b"frame"
+
+    adapter = camera.VideoDevice(Services(), lambda: now)
+    monkeypatch.setattr(camera.time, "sleep", sleep)
+    adapter.source = source
+    adapter.frame = frame
+    adapter.feed(
+        {"camera": "top", "resolution": "320x240", "frame_rate": 5},
+        lambda *args: None,
+        lambda: len(polls) < 4 and now < 2,
+        None,
+    )
+    assert polls[1] > 0.24
+    assert polls[2:] == pytest.approx(next_polls)
 
 
 def test_optional_unusable_timestamp_and_angular_metadata_are_reported_as_null():

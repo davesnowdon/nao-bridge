@@ -123,9 +123,15 @@ uv run --project server python scripts/hardware_acceptance.py --sample-timing
 This mode automatically collects ten seconds of SSE samples. The report
 records the accepted rate, frame rate on the bridge clock, and
 coalesced frames. For sensors, joints and motion, it counts each fresh
-acquisition timestamp once and reports the observed rate and p95 sample age.
-The skew measurement uses the span between acquisition start timestamps in
-frames where all three groups were fresh. These are bridge acquisition times.
+acquisition timestamp once and reports the observed rate, sample age and
+longest gap between fresh acquisitions. It also reports the longest gap between
+SSE sends and receipts, plus queue delay measured on the bridge's clock.
+
+For a stationary comparison with the same sampled groups as Wanderer, run
+`--sample-timing --with-sonar`. The script starts a managed sonar observer,
+measures a window of sensor and motion events, then uses a separate sensor-only
+window to measure acquisition duration. The session closes the observer at the
+end. Keep the robot stationary throughout this check.
 
 For connection checks only, use `--inspect`. For a simulated backend, use
 `--rehearsal`; the report is prominently labelled as a rehearsal. `--output DIR`

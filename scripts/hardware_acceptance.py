@@ -11,6 +11,7 @@ import time
 import uuid
 from contextlib import suppress
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 
 import httpx
@@ -50,14 +51,18 @@ def p95_ms(values):
     return round(sorted(values)[math.ceil(0.95 * len(values)) - 1], 2) if values else None
 
 
-def sampling_metrics(samples, accepted_rate):
+def longest_gap_ms(stamps):
+    return round(max(b - a for a, b in pairwise(stamps)), 2) if len(stamps) > 1 else None
+
+
+def sampling_metrics(samples, accepted_rate, group_names=TIMING_GROUPS):
     states = [sample["state"] for sample in samples]
-    duration_ms = states[-1]["bridge_time_ms"] - states[0]["bridge_time_ms"]
+    publication = [sample["sent_bridge_ms"] for sample in samples]
+    duration_ms = publication[-1] - publication[0]
     groups = {}
-    for name in TIMING_GROUPS:
-        fresh = [
-            state["groups"][name] for state in states if state["groups"][name]["quality"] == "fresh"
-        ]
+    for name in group_names:
+        observed = [state["groups"][name] for state in states]
+        fresh = [group for group in observed if group["quality"] == "fresh"]
         stamps = sorted(
             {
                 group["sampled_bridge_time_ms"]
@@ -66,6 +71,7 @@ def sampling_metrics(samples, accepted_rate):
             }
         )
         age = [group["age_ms"] for group in fresh if group["age_ms"] is not None]
+        all_ages = [group["age_ms"] for group in observed if group["age_ms"] is not None]
         groups[name] = {
             "fresh_frames": len(fresh),
             "distinct_fresh_samples": len(stamps),
@@ -73,10 +79,12 @@ def sampling_metrics(samples, accepted_rate):
             if len(stamps) >= 2
             else None,
             "age_p95_ms": p95_ms(age),
+            "age_max_ms": round(max(all_ages), 2) if all_ages else None,
+            "sample_gap_max_ms": longest_gap_ms(stamps),
         }
     skew = []
     for state in states:
-        group_values = [state["groups"][name] for name in TIMING_GROUPS]
+        group_values = [state["groups"][name] for name in group_names]
         stamps = [group["sampled_bridge_time_ms"] for group in group_values]
         if all(group["quality"] == "fresh" for group in group_values) and None not in stamps:
             skew.append(max(stamps) - min(stamps))
@@ -85,10 +93,35 @@ def sampling_metrics(samples, accepted_rate):
         "elapsed_s": round(duration_ms / 1000, 3),
         "frames": len(states),
         "coalesced_samples": sum(sample["skipped_samples"] for sample in samples),
-        "delivery_hz": round((len(states) - 1) * 1000 / duration_ms, 2),
+        "delivery_hz": round((len(states) - 1) * 1000 / duration_ms, 2)
+        if duration_ms > 0
+        else None,
+        "bridge_gap_max_ms": longest_gap_ms(publication),
+        "receipt_gap_max_ms": longest_gap_ms([sample["client_received_ms"] for sample in samples]),
+        "bridge_queue_p95_ms": p95_ms(
+            [
+                max(0, sent - state["bridge_time_ms"])
+                for sent, state in zip(publication, states, strict=True)
+            ]
+        ),
         "groups": groups,
         "all_groups_fresh_frames": len(skew),
         "group_start_skew_p95_ms": p95_ms(skew),
+    }
+
+
+def sensor_acquisition_metrics(samples):
+    windows = {}
+    for sample in samples:
+        state = sample["state"]
+        start = state["groups"]["sensors"]["sampled_bridge_time_ms"]
+        end = state["acquisition_finished_bridge_time_ms"]
+        if start is not None and end is not None:
+            windows[start] = end - start
+    return {
+        "distinct_samples": len(windows),
+        "duration_p95_ms": p95_ms(windows.values()),
+        "duration_max_ms": round(max(windows.values()), 2) if windows else None,
     }
 
 
@@ -181,6 +214,8 @@ class Evidence:
         scope = "connection, speech and head touch"
         if metadata.get("sample_timing"):
             scope = "shared state sampling over SSE"
+            if metadata.get("with_sonar"):
+                scope += " with a managed sonar observer"
         elif metadata.get("hand_foot_only"):
             scope = "connection, hand-back and foot-bumper state and events"
         elif metadata.get("hand_foot"):
@@ -214,15 +249,26 @@ class Evidence:
                 f"SSE frame rate {timing['delivery_hz']} Hz. "
                 f"{timing['coalesced_samples']} samples coalesced.",
                 "",
-                "| Group | Fresh frames | Distinct fresh samples | Observed Hz | p95 age (ms) |",
-                "| --- | ---: | ---: | ---: | ---: |",
+                f"Largest gap at bridge send {timing['bridge_gap_max_ms']} ms, "
+                f"at client receipt {timing['receipt_gap_max_ms']} ms. "
+                f"Bridge queue p95 {timing['bridge_queue_p95_ms']} ms.",
+                "",
+                "| Group | Fresh frames | Distinct fresh samples | Observed Hz | "
+                "p95 fresh age (ms) | Max age (ms) | Max fresh sample gap (ms) |",
+                "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
             ]
             for name, values in timing["groups"].items():
-                rate = values["observed_hz"] if values["observed_hz"] is not None else "—"
-                age = values["age_p95_ms"] if values["age_p95_ms"] is not None else "—"
+                cells = (
+                    name,
+                    values["fresh_frames"],
+                    values["distinct_fresh_samples"],
+                    values["observed_hz"],
+                    values["age_p95_ms"],
+                    values["age_max_ms"],
+                    values["sample_gap_max_ms"],
+                )
                 lines.append(
-                    f"| {name} | {values['fresh_frames']} | {values['distinct_fresh_samples']} | "
-                    f"{rate} | {age} |"
+                    "| " + " | ".join("—" if cell is None else str(cell) for cell in cells) + " |"
                 )
             skew = timing["group_start_skew_p95_ms"]
             if skew is not None:
@@ -230,6 +276,13 @@ class Evidence:
                     "",
                     f"Acquisition-start skew p95 was {skew} ms "
                     f"across {timing['all_groups_fresh_frames']} fully fresh frames.",
+                ]
+            if acquisition := timing.get("sensor_acquisition"):
+                lines += [
+                    "",
+                    f"Sensor-only window recorded {acquisition['distinct_samples']} distinct "
+                    f"acquisitions, with p95 duration {acquisition['duration_p95_ms']} ms "
+                    f"and maximum {acquisition['duration_max_ms']} ms.",
                 ]
         for field in ("error", "cleanup_error"):
             if field in summary:
@@ -300,6 +353,7 @@ class Stream:
                 require(size <= 262144, "SSE frame exceeded byte bound")
                 if not line:
                     if data:
+                        received_ms = time.monotonic() * 1000
                         event = json.loads("\n".join(data))
                         self.runner.validate("Event", event)
                         require(
@@ -312,7 +366,7 @@ class Stream:
                         )
                         # Samples remain in the evidence, not in the operator's touch queue.
                         if self.include_samples or event["type"] != "state.sample":
-                            self.queue.put_nowait(event)
+                            self.queue.put_nowait((event, received_ms))
                     fields, data, size = {}, [], 0
                 elif not line.startswith(":"):
                     key, _, value = line.partition(":")
@@ -323,7 +377,7 @@ class Stream:
                         fields[key] = value
         raise RuntimeError("SSE ended unexpectedly")
 
-    async def event(self, kind, timeout=45):
+    async def event(self, kind, timeout=45, *, with_receipt_time=False):
         async with asyncio.timeout(timeout):
             while True:
                 item = asyncio.create_task(self.queue.get())
@@ -333,9 +387,9 @@ class Stream:
                     )
                     if self.task in done:
                         await self.task
-                    event = await item
+                    event, received_ms = await item
                     if event["type"] == kind:
-                        return event
+                        return (event, received_ms) if with_receipt_time else event
                 finally:
                     item.cancel()
                     with suppress(asyncio.CancelledError):
@@ -652,13 +706,11 @@ class Runner:
         await self.verify_hand_foot([first, second], contact_paths)
         await self.authority()
 
-    async def measure_sampling(self):
-        self.evidence.summary["active_check"] = TIMING_CHECK
-        await self.start_session()
+    async def sample_window(self, groups):
         subscription = await self.request(
             "POST",
             "/api/events/subscriptions",
-            {"samples": [{"groups": list(TIMING_GROUPS), "rate_hz": 10}], "allow_lower_rate": True},
+            {"samples": [{"groups": list(groups), "rate_hz": 10}], "allow_lower_rate": True},
             status=201,
             schema="Subscription",
         )
@@ -666,7 +718,7 @@ class Runner:
         samples = []
         async with asyncio.timeout(TIMING_SECONDS + 10):
             while True:
-                frame = await stream.event("state.sample")
+                frame, received_ms = await stream.event("state.sample", with_receipt_time=True)
                 sample = frame["data"]
                 self.validate("StateSample", sample)
                 state = sample["state"]
@@ -675,15 +727,58 @@ class Runner:
                     and state["connection_generation"] == self.robot["connection_generation"],
                     "Control identity changed during sampling",
                 )
-                samples.append(sample)
+                samples.append(
+                    {
+                        **sample,
+                        "sent_bridge_ms": frame["bridge_time_ms"],
+                        "client_received_ms": received_ms,
+                    }
+                )
                 if (
                     state["bridge_time_ms"] - samples[0]["state"]["bridge_time_ms"]
                     >= TIMING_SECONDS * 1000
                 ):
                     break
-        await self.authority()
-        timing = sampling_metrics(samples, subscription["samples"][0]["rate_hz"])
+        await stream.close()
+        self.streams.remove(stream)
+        return samples, subscription["samples"][0]["rate_hz"]
+
+    async def measure_sampling(self, *, with_sonar=False):
+        self.evidence.summary["active_check"] = TIMING_CHECK
+        await self.start_session()
+        groups = TIMING_GROUPS
+        if with_sonar:
+            observer = await self.request(
+                "POST",
+                "/api/sensors/observers",
+                {"sources": ["sonar"]},
+                status=201,
+                schema="SensorObserver",
+            )
+
+            async def active_sonar():
+                status = await self.request(
+                    "GET", "/api/sensors/observers/" + observer["id"], schema="SensorObserver"
+                )
+                require(
+                    status["status"] in {"starting", "warming", "active"},
+                    f"Sonar could not start for timing: {status['error']}",
+                )
+                return status["status"] == "active"
+
+            await self.until(active_sonar, timeout=8)
+            groups = ("sensors", "motion")
+        samples, rate = await self.sample_window(groups)
+        timing = sampling_metrics(samples, rate, groups)
         self.evidence.summary["sample_timing"] = timing
+        if with_sonar:
+            sensor_samples, _ = await self.sample_window(("sensors",))
+            timing["sensor_acquisition"] = sensor_acquisition_metrics(sensor_samples)
+            require(
+                timing["sensor_acquisition"]["distinct_samples"] >= 2,
+                "Sensor-only timing window did not contain enough acquisitions",
+            )
+        await self.authority()
         require(
             timing["all_groups_fresh_frames"] > 0
             and all(row["observed_hz"] is not None for row in timing["groups"].values()),
@@ -964,6 +1059,7 @@ async def execute(args, *, ask=prompt):
         hand_foot=args.hand_foot or args.hand_foot_only,
         hand_foot_only=args.hand_foot_only,
         sample_timing=args.sample_timing,
+        with_sonar=args.with_sonar,
     )
     evidence = Evidence(directory, metadata)
     print("Results will be saved to " + str(directory.resolve()), flush=True)
@@ -972,7 +1068,7 @@ async def execute(args, *, ask=prompt):
         try:
             capabilities = await runner.preflight()
             if args.sample_timing:
-                await runner.measure_sampling()
+                await runner.measure_sampling(with_sonar=args.with_sonar)
             elif args.hand_foot_only:
                 await runner.exercise_hand_foot()
             elif not args.inspect:
@@ -1052,6 +1148,11 @@ def main():
         help="Measure shared state sampling over a ten-second SSE window",
     )
     parser.add_argument(
+        "--with-sonar",
+        action="store_true",
+        help="Run the timing check with managed sonar and a separate sensor acquisition window",
+    )
+    parser.add_argument(
         "--container", default="nao-bridge", help="Local Docker container name for evidence/restart"
     )
     parser.add_argument(
@@ -1061,6 +1162,8 @@ def main():
         "--output", type=Path, help="Optional new results directory; default is automatic"
     )
     args = parser.parse_args()
+    if args.with_sonar and not args.sample_timing:
+        parser.error("--with-sonar requires --sample-timing.")
     if args.faults and (args.inspect or args.hand_foot_only or args.sample_timing):
         parser.error("--faults requires the full guided run.")
     origin = httpx.URL(args.url)
