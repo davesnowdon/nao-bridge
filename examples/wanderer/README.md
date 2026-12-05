@@ -2,7 +2,10 @@
 
 Wanderer is a terminal app that explores one NAO through the public Python SDK.
 It owns its movement decisions, occupancy map, pose history and photo directory.
-Starting the app opens observations. Enter a drive command to begin moving.
+Start Wanderer with NAO on a level floor and room to crouch. At startup it
+reads Autonomous Life and disables it if active. NAO may crouch and relax its
+motors during the transition. If that happens, wake NAO and stand it up before
+using `step` or `start`. Wanderer leaves Life disabled when it exits.
 
 ```bash
 uv run --project examples/wanderer --locked nao-bridge-wanderer
@@ -19,9 +22,11 @@ uv run --project examples/wanderer --locked nao-bridge-wanderer --no-faces
 ```
 
 Run those commands in separate terminals. The fake bridge demonstrates the
-workflow. On a robot, prepare it explicitly before driving. Inspect `profile`
-to see which settings `prepare` applies. Applying the manual profile can
-change the robot's posture. Wake and posture preparation remain operator actions.
+workflow. On a cold boot, Wanderer waits for Life discovery and checks fresh state before
+allowing a drive. An already disabled Life needs no write. A native safeguard
+or a failed transition keeps the drive idle. The optional `prepare` command
+applies the full manual profile, including other autonomy settings. Use
+`profile` to inspect them.
 
 | Command | Action |
 | --- | --- |
@@ -84,7 +89,7 @@ captures. The terminal waits for a clip to finish before accepting more commands
 
 | Bridge feature | Why Wanderer uses it |
 | --- | --- |
-| Capability discovery and the manual profile | Wanderer checks capabilities when the event stream opens and follows updates as services start. Once walking and sonar are ready, use `step` or `start` to move. `prepare` applies the manual profile explicitly so the operator can inspect native settings before a drive. |
+| Capability discovery and the manual profile | Wanderer checks capabilities when the event stream opens and follows updates as services start. Startup disables active Life through an autonomy transition. Once Life is off and walking and sonar are ready, use `step` or `start` to move. `prepare` applies the manual profile explicitly so the operator can inspect native settings before a drive. |
 | Sonar and optional face observers, plus SSE | Observers request active sonar measurements and face detections. One stream delivers touch and lifecycle events alongside sampled sensors and motion. Lost continuity disarms the drive until the app has a fresh view. |
 | Shared motion state and finite moves | Each step needs a fresh idle pose and fresh sensors. The app chooses a short displacement, submits it as one operation, then checks its outcome and odometry before choosing another. It cancels the in-flight operation when an obstacle or observation failure interrupts the step. |
 | Stills, bounded recordings and assets | An asset carries the capture window and verified bytes. Wanderer combines those bridge timestamps with its own pose history, and saves a PNG with a JSON sidecar or a short video for later inspection. |

@@ -56,6 +56,7 @@ class Observation:
     bumpers: tuple[bool | None, bool | None]
     grounded: bool | None
     moving: bool | None
+    awake: bool | None
     oldest_sample_at: float
     received_at: float
     sample_bridge_time_ms: float
@@ -96,6 +97,7 @@ class Observation:
             (boolean(touch.get(BUMPER_IDS[0])), boolean(touch.get(BUMPER_IDS[1]))),
             boolean(readings.get("foot.contact", {}).get("value")),
             movement,
+            boolean(motion.value.get("awake")) if has_timed_value(motion) else None,
             received_at - (max(ages, default=math.inf) + queued) / 1000,
             received_at,
             state.bridge_time_ms,
@@ -134,6 +136,8 @@ class Observation:
             or not self.within_age_limit(MOVE_MAX_AGE_MS if during_move else START_MAX_AGE_MS)
         ):
             return STALE_OBSERVATIONS
+        if self.awake is False:
+            return "NAO is resting. Wake it and stand it before driving"
         if self.grounded is None:
             return "Foot contact state unavailable"
         if any(pressed is None for pressed in self.bumpers):

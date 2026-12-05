@@ -36,6 +36,7 @@ def wanderer_rig(socket_rig, tmp_path):
             core,
             backend,
         ):
+            backend.autonomy_state["life_state"] = "disabled"
             messages = []
             face = asyncio.Event()
             emit_face = backend.sample_face
@@ -475,3 +476,68 @@ async def test_reconnect_during_walk_settles_move_before_new_session(wanderer_ri
         assert app.drive is None and not app.uncertain
         assert app.drive_status == "Stop confirmed by bridge"
         assert len(moves(backend)) == 1 and "locomotion" not in core.resources
+
+
+@pytest.mark.parametrize("active_state", ["solitary", "interactive"])
+async def test_startup_disables_only_life_and_never_starts_walking(
+    socket_rig, tmp_path, active_state
+):
+    async with socket_rig(duration=0.5) as (url, _, backend):
+        backend.autonomy_state["life_state"] = active_state
+        before = dict(backend.autonomy_state)
+        app = Wanderer(url, tmp_path, faces=False, report=lambda _: None)
+        app.observer = asyncio.create_task(app.watch())
+        try:
+            await until(lambda: bool(backend.calls))
+            with pytest.raises(ValueError, match="Autonomous Life"):
+                app.start("forward")
+            await until(lambda: app.ready and app.blocked() is None)
+            assert backend.autonomy_state == {**before, "life_state": "disabled"}
+            assert [call["action"] for call in backend.calls] == ["autonomy"]
+            assert backend.calls[0]["payload"]["settings"] == {"life_state": "disabled"}
+            app.reconnect()
+            await until(lambda: app.ready and app.blocked() is None)
+        finally:
+            await app.close()
+        assert [call["action"] for call in backend.calls] == ["autonomy"]
+        assert backend.autonomy_state["life_state"] == "disabled"
+
+
+async def test_startup_waits_for_life_discovery_and_respects_safeguard(socket_rig, tmp_path):
+    async with socket_rig() as (url, _, backend):
+        backend.autonomy_state["life_state"] = None
+        app = Wanderer(url, tmp_path, faces=False, report=lambda _: None)
+        app.observer = asyncio.create_task(app.watch())
+        try:
+            await until(lambda: app.ready and app.observation is not None)
+            with pytest.raises(ValueError, match="Waiting for Autonomous Life"):
+                app.start("forward")
+            backend.autonomy_state["life_state"] = "safeguard"
+            await until(lambda: "safeguard" in app.status())
+            assert not backend.calls
+            backend.autonomy_state["life_state"] = "solitary"
+            await until(lambda: app.blocked() is None)
+            assert [call["action"] for call in backend.calls] == ["autonomy"]
+            backend.motion_state.update(awake=False, posture="Crouch")
+            await until(lambda: "resting" in app.status())
+            with pytest.raises(ValueError, match="resting"):
+                app.start("forward")
+        finally:
+            await app.close()
+
+
+async def test_failed_life_transition_blocks_driving_without_replaying(socket_rig, tmp_path):
+    async with socket_rig() as (url, _, backend):
+        backend.fail_next = "rejected"
+        app = Wanderer(url, tmp_path, faces=False, report=lambda _: None)
+        app.observer = asyncio.create_task(app.watch())
+        try:
+            await until(lambda: "Could not confirm" in app.status())
+            with pytest.raises(ValueError, match="Could not confirm"):
+                app.start("forward")
+            app.reconnect()
+            await until(lambda: app.ready and app.life_state == "solitary")
+            assert "Could not confirm" in app.status()
+            assert [call["action"] for call in backend.calls] == ["autonomy"]
+        finally:
+            await app.close()

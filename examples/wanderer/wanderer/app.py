@@ -63,6 +63,11 @@ class Wanderer:
         self.uncertain = False
         self.drive_status = "idle"
         self.last_face: VisionDetections | None = None
+        self.life_state: str | None = None
+        self.can_disable_life = False
+        self.life_attempt: tuple[str, int] | None = None
+        self.life_task: asyncio.Task[None] | None = None
+        self.life_error: str | None = None
 
     async def watch(self) -> None:
         while True:
@@ -90,6 +95,10 @@ class Wanderer:
                 self.ready = False
                 self.stop("Observation connection ended")
                 await self.join_drive()
+                if self.life_task is not None:
+                    await self.life_task
+                    self.life_task = None
+                self.life_state = None
                 self.observation = self.client = self.identity = self.face_id = None
                 self.pressed_bumpers.clear()
                 self.can_move = self.can_capture = self.can_record_video = False
@@ -102,6 +111,8 @@ class Wanderer:
             return
         self.client = client
         self.identity = (robot.bridge_instance_id, robot.connection_generation)
+        if self.identity != self.life_attempt:
+            self.life_error = None
         caps = await client.robot.capabilities()
         features = self.apply_capabilities(caps)
         if "sensors.observers" in features:
@@ -125,7 +136,7 @@ class Wanderer:
                     "robot.capabilities_changed",
                     "motion.fall_changed",
                 ],
-                samples=[{"groups": ["motion", "sensors"], "rate_hz": 10}],
+                samples=[{"groups": ["motion", "sensors", "autonomy"], "rate_hz": 10}],
                 allow_lower_rate=True,
             )
         )
@@ -134,6 +145,8 @@ class Wanderer:
 
     def apply_capabilities(self, caps: Capabilities) -> set[str]:
         features = {name for name, value in caps.features.items() if value.status == "available"}
+        life = caps.autonomy.get("life_state")
+        self.can_disable_life = life is not None and life.status == "available"
         self.can_move = "motion.moves" in features
         self.can_capture = "vision.captures" in features
         self.can_record_video = "recordings.camera" in features
@@ -180,6 +193,7 @@ class Wanderer:
     def event(self, event: Event | StreamNotice) -> bool:
         if isinstance(event, StreamNotice):
             self.ready = False
+            self.life_state = None
             self.observation = None
             self.pressed_bumpers.clear()
             self.stop("Event stream gap")
@@ -191,6 +205,7 @@ class Wanderer:
         if event.type == "stream.ready":
             self.ready = True
         elif event.type == "stream.reset":
+            self.life_state = None
             self.observation = None
             self.stop("Event stream reset")
         elif event.type == "state.sample":
@@ -227,9 +242,41 @@ class Wanderer:
             self.stop("Odometry origin changed")
             self.report("Map and path reset for the new odometry origin.")
         self.observation = observation
-        if reason := observation.blocked(during_move=self.drive is not None):
+        autonomy = state.groups.get("autonomy")
+        if autonomy is not None and autonomy.quality == "fresh":
+            self.life_state = (autonomy.value or {}).get("settings", {}).get("life_state")
+            if (
+                self.life_state in {"solitary", "interactive"}
+                and self.can_disable_life
+                and self.identity != self.life_attempt
+                and self.client is not None
+                and self.drive is None
+                and not self.uncertain
+                and observation.group_quality[0] == "fresh"
+                and observation.moving is False
+            ):
+                self.life_attempt = self.identity
+                self.report("Disabling Autonomous Life. NAO may crouch and relax its motors.")
+                self.life_task = asyncio.create_task(self.disable_life(self.client))
+        elif autonomy is not None and autonomy.quality == "unavailable":
+            self.life_state = None
+        if reason := self.blocked(during_move=self.drive is not None):
             self.stop(reason)
         self.state_changed.set()
+
+    async def disable_life(self, client: AsyncNao) -> None:
+        try:
+            await client.autonomy.configure({"life_state": "disabled"}, timeout=25)
+        except (BridgeError, TimeoutError) as error:
+            self.life_error = (
+                f"Could not confirm Autonomous Life was disabled ({error}). "
+                "Inspect before using prepare"
+            )
+            self.report(self.life_error)
+        else:
+            self.report(
+                "Autonomous Life disabled. Check that NAO is awake and standing before driving."
+            )
 
     def status(self) -> str:
         readiness = self.blocked()
@@ -242,6 +289,18 @@ class Wanderer:
         return f"{self.drive_status}. {readiness or 'Ready for an explicit drive command'}."
 
     def blocked(self, *, during_move: bool = False) -> str | None:
+        if self.life_task is not None and not self.life_task.done():
+            return "Disabling Autonomous Life"
+        if self.life_error:
+            return self.life_error
+        if self.life_state == "safeguard":
+            return "Autonomous Life is in safeguard"
+        if self.life_state is None:
+            return "Waiting for Autonomous Life state"
+        if self.life_state != "disabled":
+            if not self.can_disable_life:
+                return "Waiting for the bridge to discover Autonomous Life control"
+            return "Autonomous Life is active. Driving requires Life to be disabled"
         if self.pressed_bumpers:
             return "Foot bumper pressed"
         return (
@@ -420,7 +479,13 @@ class Wanderer:
             raise ValueError("Wait for a ready connection and resolve any unknown drive outcome")
         if self.drive is not None:
             raise ValueError("Stop the drive before applying the manual profile")
-        return await self.client.autonomy.apply("manual", allow_partial=allow_partial, timeout=15)
+        if self.life_task is not None and not self.life_task.done():
+            raise ValueError("Wait for Autonomous Life to finish disabling")
+        operation = await self.client.autonomy.apply(
+            "manual", allow_partial=allow_partial, timeout=25
+        )
+        self.life_error = None
+        return operation
 
     async def photo(self, camera: str | None = None) -> Path:
         if self.client is None or not self.ready or not self.can_capture:
