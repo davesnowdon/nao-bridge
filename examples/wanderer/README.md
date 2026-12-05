@@ -40,7 +40,11 @@ change the robot's posture. Wake and posture preparation remain operator actions
 | `quit` | Stop the drive and close the session |
 
 Each drive step waits for its Operation to settle. Repeating steps require a
-new, fresh idle pose before choosing the next move. To start a step, both
+new, fresh idle pose before choosing the next move. If either sonar reads
+55 cm or less, automatic driving turns towards the clearer side. It keeps
+turning in that direction until both readings exceed 55 cm. After 12 turns
+without a clear forward step it stops and waits for a new command. A reading
+of 30 cm or less on either side still stops the drive immediately. To start a step, both
 motion and sensor observations must be fresh at the bridge and less than
 350 ms old at the app. During that step the app allows up to 550 ms for the
 older of the two observations, including time in the bridge queue and time
@@ -56,7 +60,8 @@ Observation reconnects automatically when the bridge is reachable. A later
 drive command must be deliberate. Passive observations return even if a
 native producer is quarantined. When sonar requires recovery, follow the
 [bridge recovery procedure](../../docs/http-api.md#priority-stop-and-explicit-recovery)
-and enter `reconnect` to ask for a fresh observer. Odometry origin or connection identity
+and enter `reconnect` to reopen the observation session. After an unknown stop,
+`status` reminds you when operator acknowledgement is still needed. Odometry origin or connection identity
 changes reset the map and path. Empty map cells are unknown. The map shows
 rough camera-independent sonar rays from fresh measured observations with
 close acquisition times. Estimated distant readings never mark map cells

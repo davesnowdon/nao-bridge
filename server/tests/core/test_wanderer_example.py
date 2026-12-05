@@ -392,3 +392,86 @@ async def test_late_walking_and_sonar_discovery_without_user_reconnect(socket_ri
             assert not moves(backend)
         finally:
             await app.close()
+
+
+async def test_auto_drive_keeps_turn_direction_until_clear(wanderer_rig):
+    async with wanderer_rig() as (app, _, backend, _, _):
+        forward = backend.sink
+
+        # Changing heading swaps the clearer side until both sides see open space.
+        async def samples(kind, data):
+            if kind == "sample" and "sensors" in data["groups"]:
+                phase = len(moves(backend))
+                distances = [(0.4, 0.65), (0.65, 0.4), (0.7, 0.8), (0.65, 0.4)]
+                for name, value in zip(("left", "right"), distances[min(phase, 3)], strict=True):
+                    data["groups"]["sensors"]["readings"]["sonar." + name] = {
+                        "value": value,
+                        "quality": "measured",
+                        "reason": None,
+                    }
+            await forward(kind, data)
+
+        backend.sink = samples
+        await until(lambda: app.observation and app.observation.ranges[0].distance == 0.4)
+        app.start("auto", repeat=True)
+        await until(lambda: len(moves(backend)) >= 4)
+        app.stop()
+        await app.join_drive()
+        assert [call["payload"]["move"]["yaw"] for call in moves(backend)[:4]] == [
+            -0.25,
+            -0.25,
+            0,
+            0.25,
+        ]
+
+
+async def test_reconnect_can_reopen_ended_observer_and_preserves_unknown_stop(wanderer_rig):
+    async with wanderer_rig() as (app, _, backend, _, _):
+        app.observer.cancel()
+        await asyncio.gather(app.observer, return_exceptions=True)
+        assert app.client is None and not app.ready
+        app.mark_unknown("Previous walk outcome unknown")
+        app.reconnect()
+        await until(lambda: app.ready and app.blocked() is None)
+        assert app.uncertain and "acknowledge" in app.status()
+        assert not moves(backend)
+
+
+async def test_auto_drive_stops_search_if_no_forward_path(wanderer_rig, monkeypatch):
+    monkeypatch.setattr("wanderer.app.MAX_AVOIDANCE_TURNS", 3)
+    async with wanderer_rig() as (app, _, backend, _, _):
+        app.start("auto", repeat=True)
+        await asyncio.wait_for(app.join_drive(), 5)
+        assert len(moves(backend)) == 3
+        assert "No clear forward path" in app.status()
+        assert not app.uncertain
+
+
+async def test_reconnect_interrupts_unfinished_observation_setup(wanderer_rig, monkeypatch):
+    async with wanderer_rig() as (app, _, backend, _, _):
+        entered = asyncio.Event()
+        observe = app.observe_connection
+
+        async def stalled_setup(stack):
+            entered.set()
+            await asyncio.Future()
+
+        monkeypatch.setattr(app, "observe_connection", stalled_setup)
+        app.reconnect()
+        await asyncio.wait_for(entered.wait(), 5)
+        monkeypatch.setattr(app, "observe_connection", observe)
+        app.reconnect()
+        await until(lambda: app.ready and app.blocked() is None)
+        assert not moves(backend)
+
+
+async def test_reconnect_during_walk_settles_move_before_new_session(wanderer_rig):
+    async with wanderer_rig(duration=2) as (app, core, backend, _, _):
+        old = app.client.session_id
+        app.start("auto", repeat=True)
+        await until(lambda: bool(moves(backend)))
+        app.reconnect()
+        await until(lambda: app.ready and app.client.session_id != old and app.blocked() is None)
+        assert app.drive is None and not app.uncertain
+        assert app.drive_status == "Stop confirmed by bridge"
+        assert len(moves(backend)) == 1 and "locomotion" not in core.resources

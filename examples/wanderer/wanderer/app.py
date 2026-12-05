@@ -32,6 +32,8 @@ from .observations import (
     choose_step,
 )
 
+MAX_AVOIDANCE_TURNS = 12
+
 
 class Wanderer:
     def __init__(
@@ -65,56 +67,26 @@ class Wanderer:
     async def watch(self) -> None:
         while True:
             try:
-                await self.observe_connection()
-            except asyncio.CancelledError:
-                raise
+                await self.watch_connection()
             except (BridgeError, TimeoutError) as error:
                 self.report(f"Observations interrupted: {error}")
             await asyncio.sleep(0.5)
 
-    async def observe_connection(self) -> None:
+    async def watch_connection(self) -> None:
+        self.reconnect_requested.clear()
         async with AsyncExitStack() as stack:
-            client = await stack.enter_async_context(
-                AsyncNao(self.url, timeout=3, cleanup_timeout=3)
-            )
-            robot = await client.robot.info()
-            if robot.connection != "connected":
-                return
-            self.client = client
-            self.identity = (robot.bridge_instance_id, robot.connection_generation)
+            observing = asyncio.create_task(self.observe_connection(stack))
+            reconnect = asyncio.create_task(self.reconnect_requested.wait())
             try:
-                caps = await client.robot.capabilities()
-                features = self.apply_capabilities(caps)
-                if "sensors.observers" in features:
-                    try:
-                        await stack.enter_async_context(await client.sensors.observe(["sonar"]))
-                    except BridgeError as error:
-                        self.report(f"Sonar observer unavailable: {error}")
-                if self.faces and "vision.observers" in features:
-                    try:
-                        observer = await stack.enter_async_context(await client.vision.observe())
-                        self.face_id = observer.id
-                    except BridgeError as error:
-                        self.report(f"Face observer unavailable: {error}")
-                subscription = await stack.enter_async_context(
-                    await client.events.subscribe(
-                        events=[
-                            "touch.changed",
-                            "vision.detections",
-                            "vision.observer_changed",
-                            "robot.connection_changed",
-                            "robot.capabilities_changed",
-                            "motion.fall_changed",
-                        ],
-                        samples=[{"groups": ["motion", "sensors"], "rate_hz": 10}],
-                        allow_lower_rate=True,
-                    )
+                completed, _ = await asyncio.wait(
+                    [observing, reconnect], return_when=asyncio.FIRST_COMPLETED
                 )
-                self.report(
-                    f"Observing {robot.name or robot.robot_id} ({robot.backend}). Drive is idle."
-                )
-                await self.read_stream(subscription, client, features)
+                if observing in completed:
+                    await observing
             finally:
+                observing.cancel()
+                reconnect.cancel()
+                await asyncio.gather(observing, reconnect, return_exceptions=True)
                 self.ready = False
                 self.stop("Observation connection ended")
                 await self.join_drive()
@@ -122,6 +94,43 @@ class Wanderer:
                 self.pressed_bumpers.clear()
                 self.can_move = self.can_capture = self.can_record_video = False
                 self.state_changed.set()
+
+    async def observe_connection(self, stack: AsyncExitStack) -> None:
+        client = await stack.enter_async_context(AsyncNao(self.url, timeout=3, cleanup_timeout=3))
+        robot = await client.robot.info()
+        if robot.connection != "connected":
+            return
+        self.client = client
+        self.identity = (robot.bridge_instance_id, robot.connection_generation)
+        caps = await client.robot.capabilities()
+        features = self.apply_capabilities(caps)
+        if "sensors.observers" in features:
+            try:
+                await stack.enter_async_context(await client.sensors.observe(["sonar"]))
+            except BridgeError as error:
+                self.report(f"Sonar observer unavailable: {error}")
+        if self.faces and "vision.observers" in features:
+            try:
+                observer = await stack.enter_async_context(await client.vision.observe())
+                self.face_id = observer.id
+            except BridgeError as error:
+                self.report(f"Face observer unavailable: {error}")
+        subscription = await stack.enter_async_context(
+            await client.events.subscribe(
+                events=[
+                    "touch.changed",
+                    "vision.detections",
+                    "vision.observer_changed",
+                    "robot.connection_changed",
+                    "robot.capabilities_changed",
+                    "motion.fall_changed",
+                ],
+                samples=[{"groups": ["motion", "sensors"], "rate_hz": 10}],
+                allow_lower_rate=True,
+            )
+        )
+        self.report(f"Observing {robot.name or robot.robot_id} ({robot.backend}). Drive is idle.")
+        await self.read_stream(subscription, client, features)
 
     def apply_capabilities(self, caps: Capabilities) -> set[str]:
         features = {name for name, value in caps.features.items() if value.status == "available"}
@@ -139,39 +148,33 @@ class Wanderer:
         if self.faces:
             observer_features.add("vision.observers")
 
-        async def read() -> None:
-            async for event in subscription:
-                if self.event(event):
-                    return
-                if event.type in {"stream.ready", "robot.capabilities_changed"}:
-                    # Reading after stream attachment also covers changes during session setup.
-                    caps = (
-                        await client.robot.capabilities()
-                        if event.type == "stream.ready"
-                        else Capabilities.model_validate(event.data)
-                    )
-                    features = self.apply_capabilities(caps)
-                    if (features ^ initial_features) & observer_features:
-                        return  # Reopen the observer set for the discovered producers.
-
-        stream = asyncio.create_task(read())
-        reconnect = asyncio.create_task(self.reconnect_requested.wait())
-        try:
-            completed, _ = await asyncio.wait(
-                [stream, reconnect], return_when=asyncio.FIRST_COMPLETED
-            )
-            if stream in completed:
-                await stream
-        finally:
-            stream.cancel()
-            reconnect.cancel()
-            await asyncio.gather(stream, reconnect, return_exceptions=True)
-            self.reconnect_requested.clear()
+        async for event in subscription:
+            if self.event(event):
+                return
+            if event.type in {"stream.ready", "robot.capabilities_changed"}:
+                # Reading after stream attachment also covers changes during session setup.
+                caps = (
+                    await client.robot.capabilities()
+                    if event.type == "stream.ready"
+                    else Capabilities.model_validate(event.data)
+                )
+                features = self.apply_capabilities(caps)
+                if (features ^ initial_features) & observer_features:
+                    return  # Reopen the observer set for the discovered producers.
 
     def reconnect(self) -> None:
         self.ready = False
         self.stop("Reconnecting observations")
-        if self.client is not None:
+        self.report("Reopening observations. Drive will stay idle.")
+        if self.observer is None or self.observer.done():
+            if (
+                self.observer
+                and not self.observer.cancelled()
+                and (error := self.observer.exception())
+            ):
+                self.report(f"Previous observer ended: {error}")
+            self.observer = asyncio.create_task(self.watch())
+        else:
             self.reconnect_requested.set()
 
     def event(self, event: Event | StreamNotice) -> bool:
@@ -235,7 +238,7 @@ class Wanderer:
         elif not self.can_move:
             readiness = "Waiting for the bridge to discover walking support"
         if self.uncertain:
-            readiness = "Stop outcome unknown"
+            readiness = "Stop outcome unknown. Inspect the robot, then use acknowledge when idle"
         return f"{self.drive_status}. {readiness or 'Ready for an explicit drive command'}."
 
     def blocked(self, *, during_move: bool = False) -> str | None:
@@ -288,6 +291,8 @@ class Wanderer:
         self.drive_status = "Stop acknowledged. Drive is idle"
 
     async def run_drive(self, client: AsyncNao, direction: str, repeat: bool) -> None:
+        avoidance_direction = None
+        consecutive_turns = 0
         try:
             while not self.halt.is_set():
                 observation = self.observation
@@ -295,6 +300,17 @@ class Wanderer:
                     self.stop("Drive needs fresh, idle observations")
                     break
                 chosen = choose_step(observation) if direction == "auto" else direction
+                if direction == "auto" and chosen != "forward":
+                    if consecutive_turns >= MAX_AVOIDANCE_TURNS:
+                        self.drive_status = "No clear forward path after repeated turns"
+                        self.stop(self.drive_status)
+                        break
+                    avoidance_direction = avoidance_direction or chosen
+                    chosen = avoidance_direction
+                    consecutive_turns += 1
+                else:
+                    avoidance_direction = None
+                    consecutive_turns = 0
                 if not await self.move(client, chosen) or not repeat or self.halt.is_set():
                     break
                 latest = self.observation
