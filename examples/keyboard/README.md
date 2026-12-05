@@ -10,30 +10,27 @@ uv run --project clients/python --python 3.12 --with pygame-ce python examples/k
 
 For a real robot, point `--bridge` at the HTTP address of its bridge. Prepare
 NAO in a standing posture, with motors awake and a clear floor. The app reads
-the walking capability and observed posture family before opening the window.
+the velocity control capability and observed posture family before opening the window.
 The operator controls the route and watches for obstacles.
 
-| Hold a key | Movement per step |
+| Hold a key | Requested velocity |
 | --- | --- |
-| Up or Down | 10 cm forwards or backwards |
-| Left or Right | Turn 10 degrees left or right |
-| A or D | Step 5 cm left or right |
+| Up or Down | 4 cm/s forwards or backwards |
+| Left or Right | Turn left or right at 0.2 rad/s |
+| A or D | 3 cm/s sideways |
 
-Hold one direction at a time. Release it to stop, wait for the result and
-then press the next direction. Space also stops the current move. Switching
-away from the window requests a stop. Escape closes the window and session.
+Hold one direction at a time. The SDK keeps one velocity control active for
+as long as the key stays down. Releasing the key, pressing Space, switching
+away from the window or closing it cancels that control. Escape stops and
+quits. Physical stopping takes time.
 
-Each step uses `motion.move(wait=False)`. The app starts the next step only
-after the previous operation succeeds and while the key remains down. This
-gives walking a stepped rhythm. Releasing the key requests cancellation of
-the app's own operation, including when its ID is still on the way back.
-If the next key is already down when cancellation finishes, the app waits up
-to 0.75 seconds for the bridge to observe idle locomotion. Releasing the key
-abandons that step. If the window shows ‘Last step busy’, press the key again.
-Physical stopping takes time. A lost connection or uncertain outcome ends
-the drive. Check the robot before starting a new session.
+If you press another direction during a stop, keep the new key down. The
+app waits for cancellation to finish and allows up to 0.75 seconds for the
+bridge to observe idle locomotion. If it still reports busy, release the key
+and press again.
 
-If the client disappears, it cannot submit the next step. The current step may
-still finish. With [continuous velocity](../../docs/http-api.md#velocity-control),
-the running agent requests a stop when client updates expire. If the agent stops
-running or loses its connection to NAO, it may be unable to deliver that stop.
+The app uses `nao.motion.velocity(..., ttl=0.75)`. The SDK renews the
+command while its scope is open. If renewals cease, the running agent
+requests a stop when the lease expires. If the agent loses its connection
+to the robot, delivery of that stop is uncertain. See the
+[velocity control contract](../../docs/http-api.md#velocity-control).

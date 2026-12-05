@@ -1,70 +1,59 @@
-"""Drive a standing NAO with bounded moves using the public Python SDK."""
+"""Drive a standing NAO with leased velocity control using the public Python SDK."""
 
 import argparse
 import asyncio
-import math
 import sys
+from contextlib import suppress
 
 import pygame
-from nao_bridge_client import AsyncNao, BridgeError, OperationCancelled
+from nao_bridge_client import AsyncNao, BridgeError
 
-MOVES = {
-    pygame.K_UP: {"x": 0.10},
-    pygame.K_DOWN: {"x": -0.10},
-    pygame.K_LEFT: {"yaw": math.radians(10)},
-    pygame.K_RIGHT: {"yaw": math.radians(-10)},
-    pygame.K_a: {"y": 0.05},
-    pygame.K_d: {"y": -0.05},
+VELOCITIES = {
+    pygame.K_UP: {"x": 0.04},
+    pygame.K_DOWN: {"x": -0.04},
+    pygame.K_LEFT: {"yaw": 0.2},
+    pygame.K_RIGHT: {"yaw": -0.2},
+    pygame.K_a: {"y": 0.03},
+    pygame.K_d: {"y": -0.03},
 }
 
 
-async def step(nao: AsyncNao, key: int, stop: asyncio.Event) -> str:
+async def drive_while_held(nao: AsyncNao, key: int, stop: asyncio.Event) -> str:
     loop = asyncio.get_running_loop()
     deadline = loop.time() + 0.75
     while not stop.is_set():
+        started = False
         try:
-            op = await nao.motion.move(**MOVES[key], wait=False)
-            break
+            async with nao.motion.velocity(**VELOCITIES[key], ttl=0.75) as control:
+                started = True
+                while not control.closed and not stop.is_set():
+                    with suppress(TimeoutError):
+                        await asyncio.wait_for(stop.wait(), 0.05)
+            return "Stopped"
         except BridgeError as error:
+            # Only retry a rejected start while the first idle sample is on its way.
             if (
-                error.status != 409
+                started
+                or error.status != 409
                 or error.code != "resource_busy"
                 or error.details.get("reason") != "native_locomotion_active"
             ):
                 raise
             remaining = deadline - loop.time()
             if remaining <= 0:
-                return "busy"
+                return "Locomotion busy. Release and press again."
             try:
                 await asyncio.wait_for(stop.wait(), min(0.05, remaining))
             except TimeoutError:
                 if loop.time() >= deadline:
-                    return "busy"
-    else:
-        return "cancelled"
-    # A release can arrive before the server returns the operation ID.
-    while op.status in {"accepted", "running", "cancelling"}:
-        try:
-            await asyncio.wait_for(stop.wait(), 0.15)
-        except TimeoutError:
-            await op.refresh()
-            continue
-        try:
-            await op.cancel(timeout=10)
-        except OperationCancelled:
-            return "cancelled"
-        break
-    if op.status == "cancelled":
-        return op.status
-    if op.status != "succeeded":
-        raise RuntimeError(f"Move {op.id} ended with {op.status}: {op.data.error}")
-    return op.status
+                    return "Locomotion busy. Release and press again."
+    return "Stopped"
 
 
 async def drive(nao: AsyncNao) -> None:
-    feature = (await nao.robot.capabilities()).features.get("motion.moves")
+    feature = (await nao.robot.capabilities()).features.get("motion.velocity")
     if feature is None or feature.status != "available":
-        raise RuntimeError("Finite walking is unavailable on this bridge.")
+        raise RuntimeError("Velocity control is unavailable on this bridge.")
     if not await nao.motion.is_standing():
         raise RuntimeError("Prepare NAO in a standing posture before driving.")
     screen = pygame.display.set_mode((630, 180))
@@ -99,21 +88,20 @@ async def drive(nao: AsyncNao) -> None:
                     stop.set()
                 elif (
                     event.type == pygame.KEYDOWN
-                    and event.key in MOVES
+                    and event.key in VELOCITIES
                     and focused
                     and held is None
                     and (active is None or stop.is_set())
                 ):
                     held = event.key
             if active is not None and active.done():
-                outcome = active.result()
+                message = active.result()
                 active = None
-                if outcome in {"cancelled", "busy"} and not stop.is_set():
+                if not stop.is_set():
                     held = None
-                message = f"Last step {outcome}"
             if held is not None and active is None and not closing:
                 stop = asyncio.Event()
-                active = asyncio.create_task(step(nao, held, stop))
+                active = asyncio.create_task(drive_while_held(nao, held, stop))
                 message = f"Driving ({pygame.key.name(held)})"
             screen.fill("#17212b")
             for i, line in enumerate(
@@ -121,7 +109,7 @@ async def drive(nao: AsyncNao) -> None:
                     "Hold Up / Down to walk or Left / Right to turn.",
                     "Hold A / D to step sideways.",
                     "Release or Space to stop. Esc to quit.",
-                    "Stopping current step..." if active and stop.is_set() else message,
+                    "Stopping..." if active and stop.is_set() else message,
                 )
             ):
                 screen.blit(font.render(line, True, "#f5f5f5"), (16, 14 + i * 39))
