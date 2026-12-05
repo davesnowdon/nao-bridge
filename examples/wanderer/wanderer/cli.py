@@ -14,9 +14,9 @@ status                         Show drive and observation status
 map                            Show the local map and recent path
 profile                        Show the manual autonomy profile and unavailable settings
 prepare [--allow-partial]      Apply the manual profile while idle
-step [direction]               Take one bounded step (default auto)
-start                          Choose and repeat bounded steps
-stop                           Cancel this app's current move
+step [direction]               Wake and stand if needed, then take one step (default auto)
+start                          Wake and stand if needed, then explore in bounded steps
+stop                           Stop the current preparation or move
 photo [top|bottom]              Save a still and its pose metadata
 video [seconds]                Save a camera clip (default 3 seconds, maximum 10)
 acknowledge                    Clear the app's unknown-stop latch after inspection

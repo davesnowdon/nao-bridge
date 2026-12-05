@@ -57,6 +57,7 @@ class Observation:
     grounded: bool | None
     moving: bool | None
     awake: bool | None
+    posture_family: str | None
     oldest_sample_at: float
     received_at: float
     sample_bridge_time_ms: float
@@ -98,6 +99,7 @@ class Observation:
             boolean(readings.get("foot.contact", {}).get("value")),
             movement,
             boolean(motion.value.get("awake")) if has_timed_value(motion) else None,
+            motion.value.get("posture_family") if has_timed_value(motion) else None,
             received_at - (max(ages, default=math.inf) + queued) / 1000,
             received_at,
             state.bridge_time_ms,
@@ -123,7 +125,11 @@ class Observation:
     def within_age_limit(self, limit_ms: int) -> bool:
         return time.monotonic() < self.oldest_sample_at + limit_ms / 1000
 
-    def blocked(self, *, during_move: bool = False) -> str | None:
+    @property
+    def needs_stand(self) -> bool:
+        return self.awake is False or self.posture_family in {"Sitting", "Crouching"}
+
+    def blocked(self, *, during_move: bool = False, preparing: bool = False) -> str | None:
         if any(pressed is True for pressed in self.bumpers):
             return "Foot bumper pressed"
         if self.grounded is False:
@@ -136,13 +142,24 @@ class Observation:
             or not self.within_age_limit(MOVE_MAX_AGE_MS if during_move else START_MAX_AGE_MS)
         ):
             return STALE_OBSERVATIONS
-        if self.awake is False:
-            return "NAO is resting. Wake it and stand it before driving"
         if self.grounded is None:
             return "Foot contact state unavailable"
         if any(pressed is None for pressed in self.bumpers):
             return "Foot bumper state unavailable"
-        if not all(range_.usable for range_ in self.ranges):
+        if preparing and self.moving is not False:
+            return "Awaiting idle locomotion before standing"
+        if not during_move:
+            if self.awake is None or self.posture_family not in {
+                "Sitting",
+                "Standing",
+                "Crouching",
+            }:
+                return "Awaiting a known standing, sitting or crouching posture and motor state"
+            if self.needs_stand and not preparing:
+                return "NAO needs to stand. Use step or start to prepare and drive"
+        if during_move and self.awake is False and not preparing:
+            return "NAO is resting"
+        if not preparing and not all(range_.usable for range_ in self.ranges):
             return "Sonar readings are warming, stale or unavailable"
         return None
 

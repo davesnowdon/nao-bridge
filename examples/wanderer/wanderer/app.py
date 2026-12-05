@@ -1,6 +1,6 @@
 import asyncio
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
 from dataclasses import asdict
 from pathlib import Path
@@ -62,6 +62,7 @@ class Wanderer:
         self.pressed_bumpers: set[str] = set()
         self.uncertain = False
         self.drive_status = "idle"
+        self.preparing = False
         self.last_face: VisionDetections | None = None
         self.life_state: str | None = None
         self.can_disable_life = False
@@ -260,7 +261,7 @@ class Wanderer:
                 self.life_task = asyncio.create_task(self.disable_life(self.client))
         elif autonomy is not None and autonomy.quality == "unavailable":
             self.life_state = None
-        if reason := self.blocked(during_move=self.drive is not None):
+        if reason := self.blocked(during_move=self.drive is not None, preparing=self.preparing):
             self.stop(reason)
         self.state_changed.set()
 
@@ -275,7 +276,7 @@ class Wanderer:
             self.report(self.life_error)
         else:
             self.report(
-                "Autonomous Life disabled. Check that NAO is awake and standing before driving."
+                "Autonomous Life disabled. Use step or start when ready for NAO to stand and drive."
             )
 
     def status(self) -> str:
@@ -288,7 +289,7 @@ class Wanderer:
             readiness = "Stop outcome unknown. Inspect the robot, then use acknowledge when idle"
         return f"{self.drive_status}. {readiness or 'Ready for an explicit drive command'}."
 
-    def blocked(self, *, during_move: bool = False) -> str | None:
+    def blocked(self, *, during_move: bool = False, preparing: bool = False) -> str | None:
         if self.life_task is not None and not self.life_task.done():
             return "Disabling Autonomous Life"
         if self.life_error:
@@ -304,7 +305,7 @@ class Wanderer:
         if self.pressed_bumpers:
             return "Foot bumper pressed"
         return (
-            self.observation.blocked(during_move=during_move)
+            self.observation.blocked(during_move=during_move, preparing=preparing)
             if self.observation
             else "Awaiting fresh observations"
         )
@@ -319,11 +320,13 @@ class Wanderer:
         if self.client is None or not self.ready or not self.can_move:
             raise ValueError("The bridge is still establishing motion and observation availability")
         observation = self.observation
-        reason = self.blocked()
+        preparing = observation is not None and observation.needs_stand
+        reason = self.blocked(preparing=preparing)
         if reason:
             raise ValueError(reason)
         if observation is None or observation.moving is not False:
             raise ValueError("Awaiting an idle locomotion observation")
+        self.preparing = preparing
         self.halt.clear()
         self.drive = asyncio.create_task(self.run_drive(self.client, direction, repeat))
 
@@ -353,6 +356,10 @@ class Wanderer:
         avoidance_direction = None
         consecutive_turns = 0
         try:
+            if self.preparing:
+                if not await self.prepare_standing(client):
+                    return
+                self.preparing = False
             while not self.halt.is_set():
                 observation = self.observation
                 if observation is None or self.blocked() or observation.moving is not False:
@@ -379,9 +386,41 @@ class Wanderer:
                     break
         finally:
             self.halt.set()
+            if self.preparing and self.drive_status in {"Waking NAO", "Standing NAO"}:
+                self.drive_status = "Drive idle after preparation stopped"
+            self.preparing = False
             self.operation = self.drive = None
 
-    async def next_idle_pose(self, after_ms: float) -> bool:
+    async def prepare_standing(self, client: AsyncNao) -> bool:
+        observation = self.observation
+        if observation is None or self.halt.is_set():
+            return False
+        if reason := self.blocked(preparing=True):
+            self.stop(reason)
+            return False
+        if observation.awake is False:
+            self.drive_status = "Waking NAO"
+            self.report(self.drive_status)
+            if not await self.perform(client.motion.wake(wait=False), "Wake", timeout=25):
+                return False
+        if self.halt.is_set():
+            return False
+        if reason := self.blocked(preparing=True):
+            self.stop(reason)
+            return False
+        self.drive_status = "Standing NAO"
+        self.report(self.drive_status)
+        if not await self.perform(client.motion.stand(wait=False), "Stand", timeout=25):
+            return False
+        # Require new motion and sonar samples after the posture operation settles.
+        latest = self.observation
+        if latest and await self.next_idle_pose(latest.sample_bridge_time_ms, fresh_sensors=True):
+            return True
+        if not self.halt.is_set():
+            self.stop(self.blocked() or "No fresh standing pose and sonar after standing")
+        return False
+
+    async def next_idle_pose(self, after_ms: float, *, fresh_sensors: bool = False) -> bool:
         try:
             async with asyncio.timeout(1.5):
                 while not self.halt.is_set():
@@ -390,6 +429,7 @@ class Wanderer:
                         observation
                         and observation.pose
                         and observation.pose.at_ms > after_ms
+                        and (not fresh_sensors or (observation.sensor_time_ms or 0) > after_ms)
                         and observation.moving is False
                         and self.blocked() is None
                     ):
@@ -404,50 +444,59 @@ class Wanderer:
         step = STEPS[direction]
         self.drive_status = f"Moving {direction}"
         self.report(self.drive_status)
+        if not await self.perform(
+            client.motion.move(x=step.x, y=step.y, yaw=step.yaw, wait=False), "Move", timeout=8
+        ):
+            return False
+        self.drive_status = f"Completed {direction}"
+        self.report(self.drive_status)
+        return True
+
+    async def perform(
+        self, request: Awaitable[AsyncOperation], action: str, *, timeout: float
+    ) -> bool:
         try:
-            operation = await client.motion.move(x=step.x, y=step.y, yaw=step.yaw, wait=False)
+            operation = await request
         except (AmbiguousRequest, ProtocolError):
-            self.mark_unknown("Move acceptance unknown")
+            self.mark_unknown(f"{action} acceptance unknown")
             return False
         except BridgeError as error:
-            self.report(f"Move rejected: {error}")
-            self.drive_status = "Move rejected"
+            self.report(f"{action} rejected: {error}")
+            self.drive_status = f"{action} rejected"
             return False
         self.operation = operation
-        waiting = asyncio.create_task(operation.wait(timeout=8, observe=False))
+        waiting = asyncio.create_task(operation.wait(timeout=timeout, observe=False))
         try:
             while not waiting.done():
-                reason = self.blocked(during_move=True)
+                reason = self.blocked(during_move=True, preparing=self.preparing)
                 if reason:
                     self.stop(reason)
                 if self.halt.is_set():
                     waiting.cancel()
                     await asyncio.gather(waiting, return_exceptions=True)
-                    await self.cancel(operation)
+                    await self.cancel(operation, action)
                     return False
                 await asyncio.wait([waiting], timeout=0.05)
             await waiting
         except OperationCancelled:
-            self.drive_status = "Move cancelled by bridge"
+            self.drive_status = f"{action} cancelled by bridge"
             self.report(self.drive_status)
             return False
         except OperationFailed as error:
-            self.drive_status = "Move failed"
+            self.drive_status = f"{action} failed"
             self.report(f"{self.drive_status}: {error}")
             return False
         except (BridgeError, TimeoutError):
-            self.stop("Move outcome requires reconciliation")
-            await self.cancel(operation)
+            self.stop(f"{action} outcome requires reconciliation")
+            await self.cancel(operation, action)
             return False
         finally:
             if not waiting.done():
                 waiting.cancel()
                 await asyncio.gather(waiting, return_exceptions=True)
-        self.drive_status = f"Completed {direction}"
-        self.report(self.drive_status)
         return True
 
-    async def cancel(self, operation: AsyncOperation) -> None:
+    async def cancel(self, operation: AsyncOperation, action: str) -> None:
         try:
             await operation.cancel(wait=False)
             await operation.wait(timeout=3, observe=False)
@@ -457,7 +506,7 @@ class Wanderer:
         except (BridgeError, TimeoutError) as error:
             self.mark_unknown(f"Stop outcome unknown: {error}")
         else:
-            self.drive_status = "Move had already completed"
+            self.drive_status = f"{action} had already completed"
             self.report(self.drive_status)
 
     def mark_unknown(self, message: str) -> None:

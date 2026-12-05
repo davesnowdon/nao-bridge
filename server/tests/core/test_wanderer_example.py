@@ -518,10 +518,17 @@ async def test_startup_waits_for_life_discovery_and_respects_safeguard(socket_ri
             backend.autonomy_state["life_state"] = "solitary"
             await until(lambda: app.blocked() is None)
             assert [call["action"] for call in backend.calls] == ["autonomy"]
-            backend.motion_state.update(awake=False, posture="Crouch")
-            await until(lambda: "resting" in app.status())
-            with pytest.raises(ValueError, match="resting"):
-                app.start("forward")
+            backend.motion_state.update(awake=False, posture="Crouch", posture_family="Crouching")
+            await until(lambda: "needs to stand" in app.status())
+            assert len(backend.calls) == 1
+            app.start("forward")
+            await app.join_drive()
+            assert [c["payload"].get("kind", c["action"]) for c in backend.calls[1:]] == [
+                "wake",
+                "posture",
+                "walk",
+            ]
+            assert backend.motion_state["posture_family"] == "Standing"
         finally:
             await app.close()
 
@@ -541,3 +548,48 @@ async def test_failed_life_transition_blocks_driving_without_replaying(socket_ri
             assert [call["action"] for call in backend.calls] == ["autonomy"]
         finally:
             await app.close()
+
+
+async def test_stopping_during_wake_does_not_stand_or_walk(wanderer_rig):
+    async with wanderer_rig(duration=1) as (app, _, backend, _, _):
+        backend.motion_state.update(awake=False, posture="Crouch", posture_family="Crouching")
+        await until(lambda: app.observation.needs_stand)
+        app.start("auto", repeat=True)
+        await until(lambda: any(c["payload"].get("kind") == "wake" for c in backend.calls))
+        app.stop()
+        await app.join_drive()
+        assert not moves(backend)
+        assert not any(c["payload"].get("kind") == "posture" for c in backend.calls)
+
+
+async def test_stand_without_confirmed_standing_pose_does_not_walk(wanderer_rig):
+    async with wanderer_rig() as (app, _, backend, _, _):
+        backend.motion_state.update(awake=True, posture="Sit", posture_family="Sitting")
+        backend.posture_reached = False
+        await until(lambda: app.observation.needs_stand)
+        app.start("forward")
+        await app.join_drive()
+        assert [c["payload"].get("kind", c["action"]) for c in backend.calls] == ["posture"]
+
+
+async def test_obstacle_seen_from_standing_prevents_first_step(wanderer_rig):
+    async with wanderer_rig() as (app, _, backend, messages, _):
+        backend.motion_state.update(awake=False, posture="Crouch", posture_family="Crouching")
+        forward = backend.sink
+
+        async def obstacle_after_stand(kind, data):
+            if kind == "sample" and backend.motion_state["posture_family"] == "Standing":
+                data["groups"]["sensors"]["readings"]["sonar.left"] = {
+                    "value": 0.2,
+                    "quality": "measured",
+                    "reason": None,
+                }
+            await forward(kind, data)
+
+        backend.sink = obstacle_after_stand
+        await until(lambda: app.observation.needs_stand)
+        app.start("auto", repeat=True)
+        await app.join_drive()
+        assert backend.motion_state["posture_family"] == "Standing"
+        assert not moves(backend)
+        assert "Obstacle within the stop threshold" in messages

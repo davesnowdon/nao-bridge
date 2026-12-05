@@ -4,8 +4,11 @@ Wanderer is a terminal app that explores one NAO through the public Python SDK.
 It owns its movement decisions, occupancy map, pose history and photo directory.
 Start Wanderer with NAO on a level floor and room to crouch. At startup it
 reads Autonomous Life and disables it if active. NAO may crouch and relax its
-motors during the transition. If that happens, wake NAO and stand it up before
-using `step` or `start`. Wanderer leaves Life disabled when it exits.
+motors during the transition. Once the floor is clear, enter `step` for one
+bounded movement or `start` for continuous exploration. Either command wakes
+a resting NAO and stands it up as needed. Wanderer checks for a fresh standing
+pose and fresh sonar before walking. You can enter `stop` during preparation.
+Wanderer leaves Life disabled when it exits.
 
 ```bash
 uv run --project examples/wanderer --locked nao-bridge-wanderer
