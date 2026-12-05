@@ -153,12 +153,32 @@ def startup_voices(self):
     return original_voices(self)
 FixtureSpeech.getAvailableVoices = startup_voices
 
+motion_ready = threading.Event()
+body_names = FixtureMotion.getBodyNames
+def startup_joints(self, group):
+    if not motion_ready.is_set():
+        raise RuntimeError('motion is still starting')
+    return body_names(self, group)
+FixtureMotion.getBodyNames = startup_joints
+
 seen = []
 endpoint = FixtureDriver(lambda *args: None)
 driver = NativeDriver(endpoint.endpoint, lambda *args: None)
 worker = None
 try:
     description = driver.connect()
+    assert driver.connected() and not description['joint_controls']['available']
+    session = driver.session
+    sonar = driver.sonar
+    motion_ready.set()
+    deadline = monotonic() + 5
+    while not driver.description['velocity_control']['available']:
+        assert monotonic() < deadline, 'motion discovery did not recover'
+        driver.refresh_boot_services()
+        time.sleep(0.01)
+    assert driver.session is session and driver.sonar is sonar
+    description = driver.description
+    print('Native cold boot: walking recovered without replacing the session or sonar producer')
     assert description['microphone'] and driver.microphone is not None
     assert description['gestures_available'] and description['joint_controls']['available']
     assert description['velocity_control']['available'] and description['face_tracker']['available']

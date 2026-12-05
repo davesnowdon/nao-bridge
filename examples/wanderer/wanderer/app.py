@@ -20,7 +20,7 @@ from nao_bridge_client import (
     StreamNotice,
     VisionDetections,
 )
-from nao_bridge_client.models import AutonomyProfile
+from nao_bridge_client.models import AutonomyProfile, Capabilities
 
 from .observations import (
     BUMPER_IDS,
@@ -84,12 +84,7 @@ class Wanderer:
             self.identity = (robot.bridge_instance_id, robot.connection_generation)
             try:
                 caps = await client.robot.capabilities()
-                features = {
-                    name for name, value in caps.features.items() if value.status == "available"
-                }
-                self.can_move = "motion.moves" in features
-                self.can_capture = "vision.captures" in features
-                self.can_record_video = "recordings.camera" in features
+                features = self.apply_capabilities(caps)
                 if "sensors.observers" in features:
                     try:
                         await stack.enter_async_context(await client.sensors.observe(["sonar"]))
@@ -108,6 +103,7 @@ class Wanderer:
                             "vision.detections",
                             "vision.observer_changed",
                             "robot.connection_changed",
+                            "robot.capabilities_changed",
                             "motion.fall_changed",
                         ],
                         samples=[{"groups": ["motion", "sensors"], "rate_hz": 10}],
@@ -117,7 +113,7 @@ class Wanderer:
                 self.report(
                     f"Observing {robot.name or robot.robot_id} ({robot.backend}). Drive is idle."
                 )
-                await self.read_stream(subscription)
+                await self.read_stream(subscription, client, features)
             finally:
                 self.ready = False
                 self.stop("Observation connection ended")
@@ -127,11 +123,36 @@ class Wanderer:
                 self.can_move = self.can_capture = self.can_record_video = False
                 self.state_changed.set()
 
-    async def read_stream(self, subscription: AsyncSubscription) -> None:
+    def apply_capabilities(self, caps: Capabilities) -> set[str]:
+        features = {name for name, value in caps.features.items() if value.status == "available"}
+        self.can_move = "motion.moves" in features
+        self.can_capture = "vision.captures" in features
+        self.can_record_video = "recordings.camera" in features
+        if not self.can_move:
+            self.stop("Walking is unavailable")
+        return features
+
+    async def read_stream(
+        self, subscription: AsyncSubscription, client: AsyncNao, initial_features: set[str]
+    ) -> None:
+        observer_features = {"sensors.observers"}
+        if self.faces:
+            observer_features.add("vision.observers")
+
         async def read() -> None:
             async for event in subscription:
                 if self.event(event):
                     return
+                if event.type in {"stream.ready", "robot.capabilities_changed"}:
+                    # Reading after stream attachment also covers changes during session setup.
+                    caps = (
+                        await client.robot.capabilities()
+                        if event.type == "stream.ready"
+                        else Capabilities.model_validate(event.data)
+                    )
+                    features = self.apply_capabilities(caps)
+                    if (features ^ initial_features) & observer_features:
+                        return  # Reopen the observer set for the discovered producers.
 
         stream = asyncio.create_task(read())
         reconnect = asyncio.create_task(self.reconnect_requested.wait())
@@ -212,7 +233,7 @@ class Wanderer:
         if not self.ready:
             readiness = "Awaiting event continuity"
         elif not self.can_move:
-            readiness = "Finite movement is unavailable"
+            readiness = "Waiting for the bridge to discover walking support"
         if self.uncertain:
             readiness = "Stop outcome unknown"
         return f"{self.drive_status}. {readiness or 'Ready for an explicit drive command'}."

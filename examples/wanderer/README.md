@@ -79,7 +79,7 @@ captures. The terminal waits for a clip to finish before accepting more commands
 
 | Bridge feature | Why Wanderer uses it |
 | --- | --- |
-| Capability discovery and the manual profile | Discovery tells the app which movement, observer and media features it can offer. `prepare` applies the manual profile explicitly so the operator can inspect native settings before a drive. |
+| Capability discovery and the manual profile | Wanderer checks capabilities when the event stream opens and follows updates as services start. Once walking and sonar are ready, use `step` or `start` to move. `prepare` applies the manual profile explicitly so the operator can inspect native settings before a drive. |
 | Sonar and optional face observers, plus SSE | Observers request active sonar measurements and face detections. One stream delivers touch and lifecycle events alongside sampled sensors and motion. Lost continuity disarms the drive until the app has a fresh view. |
 | Shared motion state and finite moves | Each step needs a fresh idle pose and fresh sensors. The app chooses a short displacement, submits it as one operation, then checks its outcome and odometry before choosing another. It cancels the in-flight operation when an obstacle or observation failure interrupts the step. |
 | Stills, bounded recordings and assets | An asset carries the capture window and verified bytes. Wanderer combines those bridge timestamps with its own pose history, and saves a PNG with a JSON sidecar or a short video for later inspection. |

@@ -373,3 +373,22 @@ async def test_wanderer_keeps_current_step_through_measured_sample_jitter(
         assert len(moves(backend)) == 1 and app.drive_status == "Stop confirmed by bridge"
         with pytest.raises(ValueError, match="stale"):
             app.start("forward")
+
+
+async def test_late_walking_and_sonar_discovery_without_user_reconnect(socket_rig, tmp_path):
+    async with socket_rig() as (url, core, backend):
+        discovered = dict(core.info)
+        await core.backend_event("connection", {**discovered, "locomotion": {}, "sonar": {}})
+        app = Wanderer(url, tmp_path, faces=False, report=lambda _: None)
+        app.observer = asyncio.create_task(app.watch())
+        try:
+            await until(lambda: app.ready)
+            assert not app.can_move and not backend.sonar_calls
+            generation = core.generation
+            await core.backend_event("connection", discovered)
+            await until(lambda: app.ready and app.can_move and app.blocked() is None)
+            assert core.generation == generation
+            assert len(backend.sonar_calls) == 1 and backend.sonar_calls[0]["enabled"]
+            assert not moves(backend)
+        finally:
+            await app.close()

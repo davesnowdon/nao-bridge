@@ -2,8 +2,9 @@
 from __future__ import print_function
 
 from collections import deque
-import numbers
 import json
+import logging
+import numbers
 import os
 import threading
 import time
@@ -135,33 +136,8 @@ class NativeDriver(object):
                        "default_language": None, "default_voice": None,
                        "animated": {"available": False, "reason": "native_service_unavailable"}},
         }
-        for service, method, target in [("ALSystem", "robotName", "name"), ("ALSystem", "systemVersion", "naoqi_version")]:
-            try:
-                proxy = self.session.service(service, _async=True).value(500)
-                self.description[target] = self.call(proxy, method)
-            except Exception:
-                pass
-        try:
-            self.motion = MotionObservation(self.session, self.call)
-            self.safety_motion = self.safety_session.service("ALMotion", _async=True).value(1000)
-            self.description["joints"] = self.motion.joints
-            self.description["chains"] = self.motion.chains
-        except Exception:
-            self.motion = None
-            self.safety_motion = None
-        if self.motion:
-            self.odometry = Odometry(self.motion.motion, self.call)
-            legs = self.motion.chains.get("LLeg", []) + self.motion.chains.get("RLeg", [])
-            self.locomotion = Locomotion(self.motion.motion, self.safety_motion,
-                                         self.motion.names, legs, self.call, monotonic)
-            self.description["locomotion"] = self.locomotion.catalog
-        try:
-            self.posture = PostureObservation(self.session, self.call)
-            self.safety_posture = self.safety_session.service("ALRobotPosture", _async=True).value(1000)
-            self.description["postures"] = self.posture.names
-        except Exception:
-            self.posture = None
-            self.safety_posture = None
+        probe = self.boot_probe()
+        self.apply_boot_probe(probe())
         self.autonomy = Autonomy(self.session, self.call, monotonic)
         self.description["autonomy"] = self.autonomy.catalog
         self.speech_activity = SpeechActivity(self.memory, self.call, self.observe)
@@ -170,10 +146,6 @@ class NativeDriver(object):
         self.description["motion_events"] = self.motion_events.support
         self.recognition = Recognition(self.session, self.memory, self.call, self.observe, self.adapter_lock)
         self.description["recognition"] = self.recognition.catalog
-        self.passive_sensors = PassiveSensors(self.memory, self.call, self.motion.names if self.motion else [])
-        self.description["sensor_catalog"] = self.passive_sensors.catalog
-        self.sonar = Sonar(self.session, self.memory, self.call, self.observe, monotonic, self.adapter_lock)
-        self.description["sonar"] = self.sonar.catalog
         self.camera = VideoDevice(self.session, monotonic)
         self.description["cameras"] = self.camera.items
         audio = AudioDevice(self.session, monotonic)
@@ -189,30 +161,141 @@ class NativeDriver(object):
         self.description["landmarks"] = self.landmarks.catalog
         self.people = PeopleDetector(self.session, self.memory, self.observe, monotonic, self.adapter_lock)
         self.description["people"] = self.people.catalog
-        tracker_safety = self.safety_motion
-        self.tracker = FaceTracker(self.session, self.joint_control_available(),
-                                   self.require_stiff, lambda names: self.hold_joints(names, tracker_safety))
-        self.description["face_tracker"] = self.tracker.catalog
         self.lights = Lights(self.session, self.memory, self.call)
         self.description["lights"] = self.lights.catalog()
         self.behaviors = Behaviors(self.session, self.safety_session, self.memory, self.call,
                                    self.observe)
         self.description["behaviors"] = self.behaviors.catalog
-        self.description["gestures_available"] = bool(self.motion and self.safety_motion)
-        self.description["joint_controls"] = {
-            "available": self.joint_control_available(),
-            "reason": None if self.joint_control_available() else "native_hold_unavailable",
-            "max_active": 4, "max_ttl": 1.0, "default_ttl": 0.5, "default_speed": 0.1,
-        }
-        self.description["velocity_control"] = {
-            "available": self.velocity_control_available(),
-            "reason": None if self.velocity_control_available() else "native_locomotion_unavailable",
-            "frame": "robot", "max_ttl": 1.0, "default_ttl": 0.5,
-            "max_translation_m_s": MAX_TRANSLATION, "max_rotation_rad_s": MAX_ROTATION,
-        }
         self._connected.set()
         self.refresh_speech()
         return self.description
+
+    def boot_probe(self):
+        # Capture this connection's proxies. A slow probe can finish after reconnect.
+        session, safety_session, memory = self.session, self.safety_session, self.memory
+        motion, safety = self.motion, self.safety_motion
+        missing_motion = motion is None
+        missing_legs = motion and not (motion.chains.get("LLeg") or motion.chains.get("RLeg"))
+        missing_walk = not self.velocity_control_available()
+        missing_posture = self.posture is None
+        missing_sonar = self.sonar is None or not self.sonar.catalog["available"]
+        missing_identity = [(method, field) for method, field in
+                            (("robotName", "name"), ("systemVersion", "naoqi_version"))
+                            if not self.description.get(field)]
+        need_initial = self.passive_sensors is None
+
+        def probe():
+            adapters, catalog = {}, {}
+            for method, field in missing_identity:
+                try:
+                    system = session.service("ALSystem", _async=True).value(500)
+                    value = self.call(system, method)
+                    if value:
+                        catalog[field] = value
+                except Exception:
+                    pass
+            found_motion, found_safety = motion, safety
+            if missing_motion or missing_legs:
+                try:
+                    candidate = MotionObservation(session, self.call)
+                    if missing_motion or candidate.chains.get("LLeg") or candidate.chains.get("RLeg"):
+                        found_safety = safety or safety_session.service("ALMotion", _async=True).value(1000)
+                        found_motion = candidate
+                        adapters.update(motion=candidate, safety_motion=found_safety)
+                        if missing_motion:
+                            adapters["odometry"] = Odometry(candidate.motion, self.call)
+                        catalog.update(joints=candidate.joints, chains=candidate.chains)
+                except Exception:
+                    pass
+            if found_motion and missing_walk:
+                legs = found_motion.chains.get("LLeg", []) + found_motion.chains.get("RLeg", [])
+                walk = Locomotion(found_motion.motion, found_safety, found_motion.names, legs,
+                                  self.call, monotonic)
+                if missing_motion or walk.catalog["available"] or need_initial:
+                    adapters["locomotion"] = walk
+                    catalog["locomotion"] = walk.catalog
+            if missing_posture:
+                try:
+                    posture = PostureObservation(session, self.call)
+                    stop = safety_session.service("ALRobotPosture", _async=True).value(1000)
+                    if posture.names:
+                        adapters.update(posture=posture, safety_posture=stop)
+                        catalog["postures"] = posture.names
+                except Exception:
+                    pass
+            if missing_sonar:
+                sonar = Sonar(session, memory, self.call, self.observe, monotonic, self.adapter_lock)
+                if need_initial or sonar.catalog["available"]:
+                    adapters["sonar"] = sonar
+                    catalog["sonar"] = sonar.catalog
+            if need_initial or "motion" in adapters or "sonar" in adapters:
+                sensors = PassiveSensors(memory, self.call, found_motion.names if found_motion else [])
+                adapters["passive_sensors"] = sensors
+                catalog["sensor_catalog"] = sensors.catalog
+            if need_initial or "odometry" in adapters:
+                tracker = FaceTracker(session, bool(found_motion and found_safety),
+                                      self.require_stiff, lambda names: self.hold_joints(names, found_safety))
+                adapters["tracker"] = tracker
+                catalog["face_tracker"] = tracker.catalog
+            return adapters, catalog
+
+        return probe
+
+    def apply_boot_probe(self, result):
+        adapters, updates = result
+        for name, adapter in adapters.items():
+            setattr(self, name, adapter)
+        joints = self.joint_control_available()
+        walking = self.velocity_control_available()
+        catalog = dict(self.description, **updates)
+        catalog["gestures_available"] = joints
+        catalog["joint_controls"] = {
+            "available": joints, "reason": None if joints else "native_hold_unavailable",
+            "max_active": 4, "max_ttl": 1.0, "default_ttl": 0.5, "default_speed": 0.1,
+        }
+        catalog["velocity_control"] = {
+            "available": walking, "reason": None if walking else "native_locomotion_unavailable",
+            "frame": "robot", "max_ttl": 1.0, "default_ttl": 0.5,
+            "max_translation_m_s": MAX_TRANSLATION, "max_rotation_rad_s": MAX_ROTATION,
+        }
+        catalog["speech"] = dict(catalog["speech"], animated=self.animated_support())
+        changed = catalog != self.description
+        self.description = catalog
+        self.next_boot_probe = monotonic() + self.boot_retry_seconds
+        self.boot_retry_seconds = min(30, self.boot_retry_seconds * 2)
+        return changed
+
+    def refresh_boot_services(self):
+        if self.boot_result is not None:
+            if not self.boot_result:
+                return False
+            result = self.boot_result.popleft()
+            self.boot_result = None
+            return self.apply_boot_probe(result)
+        if monotonic() < self.next_boot_probe:
+            return False
+        if (self.description.get("name") and self.description.get("naoqi_version")
+                and self.velocity_control_available() and self.posture and self.sonar.catalog["available"]):
+            return False
+        probe = self.boot_probe()
+        slot = self.boot_result = deque()
+
+        def run():
+            try:
+                slot.append(probe())
+            except Exception:
+                logging.exception("Native boot discovery retry failed")
+                slot.append(({}, {}))
+
+        worker = threading.Thread(target=run)
+        worker.daemon = True
+        worker.start()
+        return False
+
+    def animated_support(self):
+        available = bool(self.tts and self.animated_speech and self.joint_control_available()
+                         and self.velocity_control_available())
+        return {"available": available, "reason": None if available else "native_service_unavailable"}
 
     def touch_callback(self, sensor):
         def callback(value):
@@ -370,9 +453,7 @@ class NativeDriver(object):
             self.tts, self.safety = tts, safety
             speech.update(options)
         self.animated_speech = animated
-        available = bool(speech["available"] and animated and self.motion and self.safety_motion
-                         and self.locomotion and self.locomotion.catalog["available"])
-        speech["animated"] = {"available": available, "reason": None if available else "native_service_unavailable"}
+        speech["animated"] = self.animated_support()
         if self.description["speech"] == speech:
             return False
         self.description = dict(self.description, speech=speech)
@@ -628,6 +709,11 @@ class NativeDriver(object):
         self.next_speech_probe = 0
         self.tts = self.safety = None
         self.locomotion = self.odometry = None
+        self.motion = self.safety_motion = self.posture = self.safety_posture = None
+        self.passive_sensors = None
+        self.boot_retry_seconds = 1
+        self.next_boot_probe = 0
+        self.boot_result = None
         self.lights = None
         self.animated_speech = None
         if self.behaviors:
