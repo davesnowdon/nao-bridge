@@ -1,4 +1,4 @@
-name: Publish to PyPI
+name: Publish NAO Bridge
 
 on:
   release:
@@ -6,187 +6,188 @@ on:
   workflow_dispatch:
     inputs:
       test_pypi:
-        description: 'Publish to Test PyPI instead of PyPI'
-        required: false
-        default: false
+        description: Publish the client to TestPyPI
         type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  IMAGE: davesnowdon/nao-bridge
 
 jobs:
   build:
-    name: Build distribution
+    if: github.event_name != 'release' || !github.event.release.prerelease
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
-
     steps:
-    - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+      - run: uv build clients/python --out-dir dist
+      - name: Check product versions
+        id: version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          args=()
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then args+=(--tag "$RELEASE_TAG"); fi
+          version=$(python3 scripts/check_release_version.py dist/*.whl "${args[@]}")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          uv venv --python 3.10 "$RUNNER_TEMP/wheel-env"
+          uv pip install --python "$RUNNER_TEMP/wheel-env/bin/python" dist/*.whl
+          "$RUNNER_TEMP/wheel-env/bin/python" -I -c 'from importlib.metadata import version; import nao_bridge_client as sdk; assert sdk.__version__ == version("nao-bridge-client")'
+      - run: uv run --project clients/python --locked pytest clients/python/tests/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+          if-no-files-found: error
 
-    - uses: astral-sh/setup-uv@v4
-      with:
-        version: "latest"
-
-    - name: Extract version
-      id: version
-      working-directory: ./clients/python
-      run: |
-        VERSION=$(grep '^version = ' pyproject.toml | head -1 | sed 's/version = "\(.*\)"/\1/')
-        echo "version=$VERSION" >> $GITHUB_OUTPUT
-        echo "Building version: $VERSION"
-
-    - name: Build package
-      working-directory: ./clients/python
-      run: uv build
-
-    - name: Check build artifacts
-      working-directory: ./clients/python
-      run: |
-        ls -la dist/
-        echo "Built files:"
-        ls dist/
-
-    - name: Upload distribution artifacts
-      uses: actions/upload-artifact@v4
-      with:
-        name: python-package-distributions
-        path: clients/python/dist/
-        retention-days: 7
-
-  test:
-    name: Test package
-    runs-on: ubuntu-latest
+  candidate:
     needs: build
+    if: github.event_name == 'release'
+    uses: ./.github/workflows/docker-build-push.yml
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    secrets:
+      DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+      DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
 
+  test-image:
+    needs: [build, candidate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      DIGEST: ${{ needs.candidate.outputs.digest }}
     steps:
-    - uses: actions/checkout@v4
-
-    - uses: astral-sh/setup-uv@v4
-      with:
-        version: "latest"
-
-    - name: Download distribution artifacts
-      uses: actions/download-artifact@v4
-      with:
-        name: python-package-distributions
-        path: clients/python/dist/
-
-    - name: Smoke-test wheel
-      working-directory: ./clients/python
-      run: |
-        uv venv test-env
-        source test-env/bin/activate
-        uv pip install dist/*.whl
-        python -c "import nao_bridge_client; print(f'Successfully imported version: {nao_bridge_client.__version__}')"
-
-    - name: Run tests
-      working-directory: ./clients/python
-      run: |
-        if [ -d "tests" ]; then
-          echo "Running tests..."
-          uv sync --locked
-          uv run pytest tests/
-        else
-          echo "No tests directory found, skipping tests"
-        fi
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+      - name: Test anonymous pull, installed client and image together
+        run: |
+          docker pull "$IMAGE@$DIGEST"
+          docker tag "$IMAGE@$DIGEST" nao-bridge-core
+          docker run -d --name release-smoke -p 127.0.0.1:3010:3000 nao-bridge-core --host 0.0.0.0 --backend fake
+          trap 'docker rm -f release-smoke' EXIT
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 1 http://127.0.0.1:3010/docs > /dev/null
+          uv venv --python 3.10 "$RUNNER_TEMP/smoke-env"
+          uv pip install --python "$RUNNER_TEMP/smoke-env/bin/python" dist/*.whl
+          timeout 60 "$RUNNER_TEMP/smoke-env/bin/python" -I scripts/smoke_release.py http://127.0.0.1:3010
+      - run: make test-container-run soak-container-run
 
   publish-to-testpypi:
-    name: Publish to TestPyPI
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.test_pypi == 'true'
-    needs: [build, test]
+    if: github.event_name == 'workflow_dispatch' && inputs.test_pypi
+    needs: build
     runs-on: ubuntu-latest
-    environment:
-      name: testpypi
-      url: https://test.pypi.org/p/nao-bridge-client
-
+    environment: testpypi
     permissions:
-      id-token: write  # IMPORTANT: mandatory for trusted publishing
-
+      id-token: write
     steps:
-    - name: Download distribution artifacts
-      uses: actions/download-artifact@v4
-      with:
-        name: python-package-distributions
-        path: clients/python/dist/
-
-    - name: Publish to TestPyPI
-      uses: pypa/gh-action-pypi-publish@release/v1
-      with:
-        repository-url: https://test.pypi.org/legacy/
-        packages-dir: clients/python/dist/
-        print-hash: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          packages-dir: dist/
 
   publish-to-pypi:
-    name: Publish to PyPI
-    if: github.event_name == 'release' && github.event.action == 'published'
-    needs: [build, test]
+    needs: test-image
     runs-on: ubuntu-latest
-    environment:
-      name: pypi
-      url: https://pypi.org/p/nao-bridge-client
-
+    environment: pypi
     permissions:
-      id-token: write  # IMPORTANT: mandatory for trusted publishing
-      contents: write
-
+      id-token: write
     steps:
-    - name: Download distribution artifacts
-      uses: actions/download-artifact@v4
-      with:
-        name: python-package-distributions
-        path: clients/python/dist/
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
+          skip-existing: true
 
-    - name: Publish to PyPI
-      uses: pypa/gh-action-pypi-publish@release/v1
-      with:
-        packages-dir: clients/python/dist/
-        print-hash: true
+  promote:
+    needs: [build, candidate, publish-to-pypi]
+    runs-on: ubuntu-latest
+    concurrency: nao-bridge-stable-docker-tags
+    env:
+      DIGEST: ${{ needs.candidate.outputs.digest }}
+      VERSION: ${{ needs.build.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+      - name: Verify the staged files are publicly available on PyPI
+        run: |
+          for _ in {1..12}; do
+            if curl -fsS "https://pypi.org/pypi/nao-bridge-client/$VERSION/json" -o "$RUNNER_TEMP/pypi.json" &&
+               jq -er '.urls[] | "\(.digests.sha256)  dist/\(.filename)"' "$RUNNER_TEMP/pypi.json" > "$RUNNER_TEMP/pypi.sha256" &&
+               diff -u <(sha256sum dist/* | sort) <(sort "$RUNNER_TEMP/pypi.sha256"); then exit 0; fi
+            sleep 5
+          done
+          exit 1
+      - uses: docker/setup-buildx-action@988b5a0280414f521da01fcc63a27aeeb4b104db
+      - uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+      - name: Promote the tested digest
+        run: |
+          code=$(curl -sS -o "$RUNNER_TEMP/tag.json" -w '%{http_code}' "https://hub.docker.com/v2/namespaces/davesnowdon/repositories/nao-bridge/tags/$VERSION")
+          case "$code" in
+            200) test "$(jq -r .digest "$RUNNER_TEMP/tag.json")" = "$DIGEST" ;;
+            404) docker buildx imagetools create -t "$IMAGE:$VERSION" "$IMAGE@$DIGEST" ;;
+            *) echo "Docker Hub returned $code checking $VERSION" >&2; exit 1 ;;
+          esac
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ "$latest" == "v$VERSION" ]]; then
+            docker buildx imagetools create -t "$IMAGE:${VERSION%.*}" -t "$IMAGE:main" -t "$IMAGE:latest" "$IMAGE@$DIGEST"
+          fi
+          echo "Published $IMAGE:$VERSION at $DIGEST with nao-bridge-client==$VERSION" >> "$GITHUB_STEP_SUMMARY"
 
-    - name: Update GitHub release with PyPI info
-      uses: actions/github-script@v6
-      with:
-        script: |
-          const version = "${{ needs.build.outputs.version }}";
-
-          // Get the current release
-          const release = await github.rest.repos.getRelease({
-            owner: context.repo.owner,
-            repo: context.repo.repo,
-            release_id: context.payload.release.id
-          });
-
-          // Append PyPI info to the release body
-          const pypiInfo = `\n\n---\n\n**Published to PyPI!**\n\nInstall with:\n\`\`\`bash\npip install nao-bridge-client==${version}\n\`\`\``;
-
-          const updatedBody = (release.data.body || '') + pypiInfo;
-
-          // Update the release
-          await github.rest.repos.updateRelease({
-            owner: context.repo.owner,
-            repo: context.repo.repo,
-            release_id: context.payload.release.id,
-            body: updatedBody
-          });
+  release-notes:
+    needs: [build, promote]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Add installation pins to the GitHub release
+        uses: actions/github-script@v7
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        with:
+          script: |
+            const params = { ...context.repo, release_id: context.payload.release.id };
+            const { data } = await github.rest.repos.getRelease(params);
+            const pins = `Install with \`pip install nao-bridge-client==${process.env.VERSION}\` and \`docker pull davesnowdon/nao-bridge:${process.env.VERSION}\`.`;
+            if (!(data.body || '').includes(pins)) {
+              await github.rest.repos.updateRelease({ ...params, body: (data.body || '') + '\n\n' + pins });
+            }
 
   notify-failure:
-    name: Notify on failure
+    needs: [build, candidate, test-image, publish-to-pypi, publish-to-testpypi, promote, release-notes]
     if: failure()
-    needs: [build, test, publish-to-pypi, publish-to-testpypi]
     runs-on: ubuntu-latest
-
+    permissions:
+      issues: write
     steps:
-    - name: Create issue on failure
-      uses: actions/github-script@v6
-      with:
-        script: |
-          const title = "PyPI Publication Failed";
-          const body = `The PyPI publication workflow failed. Please check the [workflow run](${context.payload.repository.html_url}/actions/runs/${context.runId}) for details.`;
-
-          github.rest.issues.create({
-            owner: context.repo.owner,
-            repo: context.repo.repo,
-            title: title,
-            body: body,
-            labels: ['bug', 'ci/cd']
-          });
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.issues.create({
+              ...context.repo,
+              title: 'NAO Bridge publication failed',
+              body: `See the [release workflow](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}) for the failed step.`,
+              labels: ['bug', 'ci/cd']
+            });

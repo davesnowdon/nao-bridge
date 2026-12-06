@@ -5,6 +5,28 @@ Events (SSE). Explore the API in the bundled Swagger UI or use the synchronous a
 asynchronous Python clients. One container serves one robot. A modern Python
 process runs the API and a thin Python 2 agent talks to the NAOqi SDK.
 
+## Install the 0.2.0 release
+
+Use the matching Docker image and Python client for this release. On a Linux
+amd64 host that can reach NAO, replace the example IP address with the robot's:
+
+```bash
+docker run --rm --init --name nao-bridge -p 127.0.0.1:3000:3000 \
+  -e NAO_IP=192.168.1.100 davesnowdon/nao-bridge:0.2.0
+```
+
+Open <http://127.0.0.1:3000/docs> to explore the API. To write a Python
+application, install the SDK in a Python 3.10 or newer environment:
+
+```bash
+python -m pip install "nao-bridge-client==0.2.0"
+```
+
+Applications using `NAOBridgeClient` or `/api/v1` need changes to use 0.2.0.
+To keep an existing app running, pin both `nao-bridge-client==0.1.5` and
+`davesnowdon/nao-bridge:0.1.5`. See [Coming from v1](#coming-from-v1)
+when you are ready to migrate.
+
 ## How the API works
 
 - **Discovery and state.** Use `GET /api/robot` for identity and connection status,
@@ -56,9 +78,9 @@ browser and examples below.
 
 ## Run with a real NAO
 
-Use Docker on a Linux amd64 host that can reach the powered-on robot over the
-network. The image bundles the API server and the Python 2 NAOqi agent. Run
-these commands from the repository root and replace `192.168.1.100` with your
+To test a source checkout, build the image locally. It bundles the API server
+and the Python 2 NAOqi agent. Run these commands from the repository root on
+a Linux amd64 host that can reach the robot. Replace `192.168.1.100` with your
 NAO's IP address.
 
 ```bash
@@ -113,7 +135,7 @@ the first command or subscription, renews it and closes it on context exit.
 handle right after acceptance.
 
 During robot startup the bridge can be connected while NAOqi is still loading
-voices. An early speech command is rejected and will never be played later.
+voices. The bridge rejects early speech commands without queuing them.
 This example polls the read-only speech options for up to a minute, then sends
 one greeting if speech is available.
 

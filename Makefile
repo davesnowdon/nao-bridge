@@ -1,4 +1,4 @@
-.PHONY: install fmt lint typecheck test check image test-container test-container-run soak-container
+.PHONY: install fmt lint typecheck test check image test-container test-container-run soak-container soak-container-run
 
 SOAK_SECONDS ?= 1800
 
@@ -37,6 +37,9 @@ test-container-run:
 		nao-bridge-core /tests/container_smoke.py
 
 soak-container: image
+	$(MAKE) soak-container-run
+
+soak-container-run:
 	docker run --rm --network none --init --entrypoint /opt/modern/bin/python3 \
 		-v "$(CURDIR)/server/tests/container_soak.py:/tests/container_soak.py:ro" \
 		-v "$(CURDIR)/scripts/conformance.py:/tests/conformance.py:ro" \

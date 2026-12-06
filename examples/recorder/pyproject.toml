@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "nao-bridge-recorder-example"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["nao-bridge-client", "fastapi>=0.115,<1", "uvicorn>=0.34,<1"]
+dependencies = ["nao-bridge-client>=0.2,<0.3", "fastapi>=0.115,<1", "uvicorn>=0.34,<1"]
 
 [project.scripts]
 nao-bridge-recorder = "recorder.web:main"
