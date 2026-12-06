@@ -2,7 +2,7 @@ name: Publish NAO Bridge
 
 on:
   release:
-    types: [published]
+    types: [released]
   workflow_dispatch:
     inputs:
       test_pypi:
@@ -18,7 +18,6 @@ env:
 
 jobs:
   build:
-    if: github.event_name != 'release' || !github.event.release.prerelease
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}

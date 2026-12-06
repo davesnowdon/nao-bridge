@@ -16,7 +16,7 @@ the procedures used on each robot, including deferred checks.
 | --- | --- | --- |
 | Linux amd64 | Production image and pinned Python 2 SDK run together. CI exercises HTTP, SSE and real SDK loopback callbacks, motion/media workers and restart fencing. | Repeat the native suite on the release image and keep its digest with the results. |
 | NAO6 with NAOqi 2.8 | Speech and interruption, head/hand/foot events, Recorder pose replay and sample recording, finite walking and stop, sonar and a still with odometry passed smoke checks. WAV playback and the eye-light sequence were observed. Wanderer disabled active Life, steered from standing and resumed driving from its existing terminal after a bridge restart. | Time Life in both directions. Retest sustained video and vision observer cleanup. Verify microphone callbacks, controlled hold, physical stop after IPC loss, and the full presentation. |
-| NAOv5 with NAOqi 2.1 | Speech and contact events, finite head motion, a measured 10 cm SDK walk, Recorder pose/sample capture, and WAV and speech/light sequence cancellation passed. The bridge recovered autonomy discovery and disabled Life. Wanderer completed repeated moves and stopped at an obstacle. Animated speech and the CircleEyes behaviour stopped on cancellation. Recorded speech was intelligible on playback. | The final Wanderer wake-through-first-step retest was skipped. Repeat sustained camera timing and feed reacquisition. Verify controlled hold and physical stop after IPC loss. |
+| NAOv5 with NAOqi 2.1 | Speech and contact events, finite head motion, a measured 10 cm SDK walk, Recorder pose/sample capture, and WAV and speech/light sequence cancellation passed. The bridge recovered autonomy discovery and disabled Life. Wanderer completed repeated moves and stopped at an obstacle. Animated speech and the CircleEyes behaviour stopped on cancellation. Recorded speech was intelligible on playback. A head turn held after its control lease expired. | The final Wanderer wake-through-first-step retest was skipped. Repeat sustained camera timing and feed reacquisition. Verify physical stop after IPC loss. |
 | Apple Silicon Docker Desktop | The image targets `linux/amd64`. | Emulation and native callback behaviour remain deferred. |
 
 Discovery enables joint setpoints, velocity, head tracking, built-in gestures
@@ -25,6 +25,8 @@ Physical stopping after unexpected agent or bridge loss during motion remains
 unverified. The bridge restart on NAO6 took place while walking was idle. `hardware_verified` remains false.
 Animated speech and installed behaviours run by default when their native services
 are available. Their physical cancellation checks passed on NAOv5 and remain open on NAO6.
+The standalone nod, shake, wave and point commands still need physical checks on both robots.
+[4 December NAOv5 results](hardware-results-naov5-2026-12-04.md) ·
 [Hardware checks](hardware-acceptance.md#animated-speech) ·
 [Wanderer steering and recovery results](https://github.com/davesnowdon/nao-bridge/pull/54)
 Inspect each robot's capabilities for optional native services and sensor sources.
@@ -37,6 +39,7 @@ Inspect each robot's capabilities for optional native services and sensor source
 ## Publishing 0.2.0
 
 Publish a stable GitHub release tagged `v0.2.0` from the tested commit.
+Promoting a GitHub pre-release with that tag to a stable release also starts publication.
 The release workflow checks the tag against the built wheel, the server and
 the client package metadata. It pulls the candidate image by digest on a clean
 runner, checks the installed wheel against its fake backend and runs the

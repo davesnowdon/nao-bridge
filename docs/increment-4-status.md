@@ -262,7 +262,9 @@ verifies the WAV header, checksum and byte ranges; the native fixture
 recovers a playable partial WAV after killing the API process.
 See [microphone recording](http-api.md#microphone-recording).
 
-Physical microphone capture now uses native audio device discovery.
+Physical microphone capture now uses native audio device discovery. On NAOv5, two
+captures produced playable WAV files on the same connection. See the
+[4 December microphone results](hardware-results-naov5-2026-12-04.md).
 Robot testing needs to resolve the NAO6 callback lookup failure in the default
 Docker deployment and verify sample timing and native teardown on both firmware
 generations. Discovery of the audio device still supplies the speaker capability.
