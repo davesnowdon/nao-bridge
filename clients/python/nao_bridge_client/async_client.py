@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
+import math
 import random
 import time
 import uuid
@@ -28,6 +29,7 @@ from .errors import (
     PostureFamilyUnavailable,
     ProtocolError,
     SessionLost,
+    SpeechReadyTimeout,
     StaleState,
 )
 from .json_wire import loads
@@ -1329,6 +1331,28 @@ class AsyncSpeech:
 
     async def options(self) -> SpeechOptions:
         return decode(SpeechOptions, await self._nao._request("GET", "/api/speech/options"))
+
+    async def wait_ready(
+        self, *, timeout: float | None = 60, poll_interval: float = 1.0
+    ) -> SpeechOptions:
+        """Wait until a reachable bridge reports speech available, for example while
+        NAOqi loads its voices. Errors reaching the bridge are raised, not waited out.
+        """
+        if timeout is not None and (not math.isfinite(timeout) or timeout < 0):
+            raise ValueError("Timeout must be finite and nonnegative")
+        if not math.isfinite(poll_interval) or poll_interval <= 0:
+            raise ValueError("Poll interval must be finite and positive")
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while True:
+            options = await self.options()
+            if options.support.status == "available":
+                return options
+            remaining = None if deadline is None else deadline - time.monotonic()
+            if remaining is not None and remaining <= 0:
+                raise SpeechReadyTimeout(options.support.reason)
+            await asyncio.sleep(
+                poll_interval if remaining is None else min(poll_interval, remaining)
+            )
 
     async def listen(
         self,

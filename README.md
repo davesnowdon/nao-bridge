@@ -127,6 +127,41 @@ Follow the [HTTP walkthrough](docs/http-api.md) for raw requests and the
 can create a subscription and show its configuration. Use an SSE client to
 follow events as they arrive.
 
+## Run a command from a shell
+
+The Python package installs `nao-bridge-client`, which runs one command and
+exits. Each command opens a session, waits for the outcome and closes the
+session.
+
+```bash
+nao-bridge-client say "Hello from NAO Bridge"
+nao-bridge-client capture photo.png
+```
+
+Both use `http://127.0.0.1:3000`. Pass `--bridge` for another address. `say`
+prints the operation ID and its outcome. Add `--ready-timeout 60` to wait for
+speech while the robot boots. The bridge itself must already be running.
+`capture` saves a PNG and then removes the bridge's copy. Pass `--keep` to
+leave it in the asset store. It refuses an existing file before taking a photo
+unless you pass `--overwrite`. Run `nao-bridge-client say --help` or
+`nao-bridge-client capture --help` for the remaining options.
+
+Without Python, two requests make the robot speak. The first opens a session
+and the second sends the utterance. This example uses `jq` to read the session
+ID.
+
+```bash
+SID=$(curl -fsS -X POST http://127.0.0.1:3000/api/sessions \
+  -H 'Content-Type: application/json' -d '{"name":"shell"}' | jq -r .id)
+curl -fsS -X POST http://127.0.0.1:3000/api/speech/utterances \
+  -H "X-Session-ID: $SID" -H 'Content-Type: application/json' \
+  -d '{"text":"Hello from NAO Bridge"}'
+```
+
+The session lasts 30 seconds unless renewed, and its expiry cancels work that
+is still running. Follow the [HTTP walkthrough](docs/http-api.md) to renew the
+session, read the outcome or fetch a photo.
+
 ## Use the Python client
 
 The same workflow uses a Python context manager. The SDK opens the session on
@@ -136,23 +171,14 @@ handle right after acceptance.
 
 During robot startup the bridge can be connected while NAOqi is still loading
 voices. The bridge rejects early speech commands without queuing them.
-This example polls the read-only speech options for up to a minute, then sends
-one greeting if speech is available.
+`wait_ready()` polls the read-only speech options for up to a minute and raises
+`SpeechReadyTimeout` if speech stays unavailable.
 
 ```python
-import time
-
 from nao_bridge_client import Nao
 
 with Nao("http://127.0.0.1:3000") as nao:
-    deadline = time.monotonic() + 60
-    while time.monotonic() < deadline:
-        if nao.speech.options().support.status == "available":
-            break
-        time.sleep(1)
-    else:
-        raise TimeoutError("Speech did not become available within 60 seconds")
-
+    nao.speech.wait_ready(timeout=60)
     operation = nao.speech.say("Hello from NAO Bridge", timeout=10)
     print(operation.id, operation.status)
 ```
@@ -171,8 +197,8 @@ entry points for three common v1 tasks.
 | Task | v1 | Rewrite |
 | --- | --- | --- |
 | Check status | `GET /api/v1/status` | `GET /api/robot` for connection, `GET /api/robot/capabilities` for features, and `GET /api/state` for observations |
-| Say something | `POST /api/v1/speech/say`, or `client.say(...)` | `POST /api/speech/utterances` with a session and follow the operation, or `nao.speech.say(...)` |
-| Take a picture | `GET /api/v1/vision/top/vga?format=jpeg` | `POST /api/vision/captures`, wait for the operation, then download its PNG asset. Python provides `nao.vision.capture(...)` and `nao.assets.download(...)`. |
+| Say something | `POST /api/v1/speech/say`, or `client.say(...)` | `nao-bridge-client say "..."` from a shell, `nao.speech.say(...)` in Python, or `POST /api/speech/utterances` with a session and follow the operation |
+| Take a picture | `GET /api/v1/vision/top/vga?format=jpeg` | `nao-bridge-client capture photo.png` from a shell. In Python use `nao.vision.capture(...)` and `nao.assets.download(...)`. Over HTTP, `POST /api/vision/captures`, wait for the operation, then download its PNG asset. |
 
 ## Examples
 

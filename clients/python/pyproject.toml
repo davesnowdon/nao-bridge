@@ -39,6 +39,9 @@ dependencies = [
     "pydantic>=2.10,<3",
 ]
 
+[project.scripts]
+nao-bridge-client = "nao_bridge_client.cli:main"
+
 [project.optional-dependencies]
 docs = [
     "sphinx>=4.0",

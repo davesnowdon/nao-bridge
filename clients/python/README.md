@@ -35,6 +35,23 @@ async def main():
 asyncio.run(main())
 ```
 
+## Command line
+
+The package installs `nao-bridge-client` for one-off commands from a shell.
+`python -m nao_bridge_client` runs the same program.
+
+```bash
+nao-bridge-client say "Hello" --bridge http://127.0.0.1:3000
+nao-bridge-client capture photo.png --camera bottom --resolution 640x480
+```
+
+Each command opens a session, waits for the outcome and closes the session.
+`say` accepts `--animated`, `--voice`, `--language` and `--ready-timeout`.
+`capture` saves a PNG, then removes the bridge's copy unless you pass `--keep`.
+It refuses an existing file before taking a photo unless you pass `--overwrite`.
+Both accept `--timeout` for the wait, 30 seconds by default. A failure prints
+the bridge's error code to standard error and exits with status 1.
+
 ## Available helpers
 
 | Helper | Behaviour |
@@ -46,6 +63,7 @@ asyncio.run(main())
 | `vision.cameras()`, `.capture(camera=..., resolution=...)` | Passive camera discovery and a still image operation that produces a PNG asset |
 | `vision.observe(faces=True, ...)`, `.get_observer(id)` | Owned face observations with shared activation, typed events and scoped cleanup |
 | `speech.say(text, wait=True, ...)` | Server-defaulted plain speech; returns an Operation |
+| `speech.wait_ready(timeout=60)` | Poll the speech options until speech is available; raises `SpeechReadyTimeout` with the last reported reason |
 | `speech.listen(vocabulary, ...)`, `.get_listener(id)` | Owned vocabulary listener and current readiness |
 | `listener.configure(...)`, `.pause()`, `.resume()`, `.stop()` | Accepted configuration changes and explicit cleanup |
 | `listener.wait_configured()`, `.wait_ready()`, `.refresh()` | Distinguish applied configuration from observed listening |
