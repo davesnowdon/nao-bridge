@@ -112,6 +112,14 @@ class VisionTrackerError(BridgeError):
         )
 
 
+class SpeechReadyTimeout(TimeoutError):
+    def __init__(self, reason: str | None):
+        super().__init__(
+            "Speech did not become available in time" + (": " + reason if reason else "")
+        )
+        self.reason = reason
+
+
 class ListenerTimeout(TimeoutError):
     def __init__(self, listener_id: str):
         super().__init__("Local wait timed out; listener was not stopped: " + listener_id)

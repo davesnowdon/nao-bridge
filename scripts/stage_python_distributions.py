@@ -68,6 +68,7 @@ def stage(directory: Path, *, offline: bool) -> None:
                 "assert all(static.joinpath(name).is_file() "
                 "for name in ('index.html', 'app.js', 'style.css'))",
             ],
+            [venv / "bin/nao-bridge-client", "--help"],
             [venv / "bin/nao-bridge-recorder", "--help"],
             [venv / "bin/nao-bridge-wanderer", "--help"],
             [python, directory / "examples/presentation/present.py", "--help"],

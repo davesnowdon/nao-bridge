@@ -879,6 +879,16 @@ class Speech:
     def options(self) -> SpeechOptions:
         return self._nao._run(self._nao._async.speech.options())
 
+    def wait_ready(
+        self, *, timeout: float | None = 60, poll_interval: float = 1.0
+    ) -> SpeechOptions:
+        """Wait until a reachable bridge reports speech available, for example while
+        NAOqi loads its voices. Errors reaching the bridge are raised, not waited out.
+        """
+        return self._nao._run(
+            self._nao._async.speech.wait_ready(timeout=timeout, poll_interval=poll_interval)
+        )
+
     def listen(
         self,
         vocabulary: list[str],
