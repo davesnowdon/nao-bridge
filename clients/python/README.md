@@ -7,8 +7,10 @@ The SDK runs independently of the robot's NAOqi installation. Start with
 Discover the connected robot's API version and features with `robot.info()`
 and `robot.capabilities()`.
 
-From this directory, `uv sync --locked` creates the development environment. Other
-applications can install this directory with their normal Python package manager.
+Install the release with `python -m pip install "nao-bridge-client==0.2.0"`
+and connect to `davesnowdon/nao-bridge:0.2.0`. Applications that still import
+`NAOBridgeClient` should pin both the SDK and Docker image to `0.1.5` until
+they migrate. For development from this directory, use `uv sync --locked`.
 
 ```python
 from nao_bridge_client import Nao

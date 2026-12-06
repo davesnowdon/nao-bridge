@@ -7,6 +7,8 @@ import tomllib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from check_release_version import check
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -29,6 +31,8 @@ def stage(directory: Path, *, offline: bool) -> None:
         matches = list(distributions.glob(f"{name}-{metadata['version']}-*.whl"))
         if len(matches) != 1:
             raise RuntimeError(f"Expected one wheel for {metadata['name']}, found {matches}")
+        if project == "clients/python":
+            check(matches[0])
         wheels.append(str(matches[0]))
 
     for name in (

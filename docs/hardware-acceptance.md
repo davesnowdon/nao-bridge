@@ -27,8 +27,8 @@ unavailable metadata is noted without blocking the tests.
 
 ## Next hardware session
 
-Use the same candidate image on NAO6 with NAOqi 2.8 and NAOv5 with NAOqi 2.1. All rows below await physical verification on both
-robots for this candidate. Keep the runner output under `hardware-results/`.
+Use the same candidate image on NAO6 with NAOqi 2.8 and NAOv5 with NAOqi 2.1. See the [release evidence](release-readiness.md#platform-and-robot-coverage)
+for completed checks and those still open on each robot. Keep the runner output under `hardware-results/`.
 For the supervised checks, record the image digest, firmware, operation IDs,
 observed effects and any partial result in the same run report. Run one robot
 at a time. The scripts save their own reports where indicated.
