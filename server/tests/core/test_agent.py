@@ -1116,3 +1116,73 @@ def test_hold_reads_until_command_converges_with_one_measured_target(agent_modul
             driver.hold_joints(["HeadYaw"], motion)
         assert reads.count(True) == 1 and reads.count(False) > 1
     motion.setAngles.assert_called_once_with(["HeadYaw"], [0], 0.1, _async=True)
+
+
+def test_boot_discovery_recovers_on_existing_session(agent_module, monkeypatch):
+    import native
+
+    driver = native.NativeDriver("unused", lambda *_: None)
+    driver.close()
+    ready = set()
+
+    class Session:
+        def service(self, name, **kwargs):
+            if name not in ready:
+                raise RuntimeError("Service still starting")
+            return types.SimpleNamespace(value=lambda timeout: self)
+
+        def robotName(self):
+            return "rommie"
+
+        def systemVersion(self):
+            return "2.1"
+
+        def getMoveConfig(self, which):
+            if "walk" not in ready:
+                raise RuntimeError("Gait configuration still starting")
+            return [["MaxStepFrequency", {"Min": 0, "Default": 0.5, "Max": 1}[which]]]
+
+    driver.session = driver.safety_session = Session()
+    driver.memory = types.SimpleNamespace(getDataListName=lambda: native.SONAR_KEYS)
+    driver.call = lambda obj, method, *args: getattr(obj, method)(*args)
+
+    def motion(session, call):
+        return types.SimpleNamespace(
+            motion=session.service("ALMotion").value(1),
+            names=["Knee"],
+            joints=[],
+            chains={"LLeg": ["Knee"]},
+            sample_joints=lambda: {},
+        )
+
+    monkeypatch.setattr(native, "MotionObservation", motion)
+    monkeypatch.setattr(native, "monotonic", lambda: now[0])
+    now = [0.0]
+    driver.description = {"name": None, "naoqi_version": None, "speech": {"available": False}}
+
+    def retry():
+        assert not driver.refresh_boot_services()
+        for _ in range(100):
+            if driver.refresh_boot_services():
+                return
+            threading.Event().wait(0.01)
+        pytest.fail("Boot discovery did not publish the recovered services")
+
+    driver.apply_boot_probe(driver.boot_probe()())
+    assert driver.description["name"] is None and driver.motion is None
+    assert not driver.description["sonar"]["available"]
+    ready.update(["ALSystem", "ALMotion", "ALSonar"])
+    assert not driver.refresh_boot_services()
+    now[0] += 60
+    retry()
+    assert driver.description["name"] == "rommie"
+    assert driver.description["sonar"]["available"] and driver.description["joints"] == []
+    assert not driver.description["locomotion"]["available"]
+    odometry, sonar, motion = driver.odometry, driver.sonar, driver.motion
+    ready.add("walk")
+    now[0] += 60
+    retry()
+    assert driver.description["locomotion"]["available"]
+    assert driver.description["velocity_control"]["available"]
+    assert driver.description["joint_controls"]["available"]
+    assert (driver.odometry, driver.sonar, driver.motion) == (odometry, sonar, motion)

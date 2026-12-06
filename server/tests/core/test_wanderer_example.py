@@ -36,6 +36,7 @@ def wanderer_rig(socket_rig, tmp_path):
             core,
             backend,
         ):
+            backend.autonomy_state["life_state"] = "disabled"
             messages = []
             face = asyncio.Event()
             emit_face = backend.sample_face
@@ -329,3 +330,266 @@ async def test_terminal_entry_point_drives_photographs_and_quits(socket_rig, tmp
                 await process.wait()
         assert len(list((tmp_path / "photos").glob("*.png"))) == 1
         assert len(moves(backend)) == 1 and not core.resources
+
+
+@pytest.mark.parametrize(
+    "motion_age,sensor_age,elapsed", [(119, 184, 208), (115, 46, 272), (72, 157, 207)]
+)
+async def test_wanderer_keeps_current_step_through_measured_sample_jitter(
+    wanderer_rig, monkeypatch, motion_age, sensor_age, elapsed
+):
+    from types import SimpleNamespace
+
+    from wanderer import observations
+
+    async with wanderer_rig(duration=3) as (app, _, backend, _, _):
+        state = await app.client.robot.state(["motion", "sensors"], require_fresh=True)
+        now = [100.0]
+        monkeypatch.setattr(observations, "time", SimpleNamespace(monotonic=lambda: now[0]))
+        accept = app.accept
+        monkeypatch.setattr(app, "accept", lambda *_: None)
+
+        def deliver(motion_ms, sensors_ms):
+            for group, age in (("motion", motion_ms), ("sensors", sensors_ms)):
+                item = state.groups[group]
+                item.age_ms = age
+                item.sampled_bridge_time_ms = state.bridge_time_ms - age
+                item.quality = "fresh" if age <= 250 else "stale"
+                item.reason = None if age <= 250 else "sample_too_old"
+            accept(state, state.bridge_time_ms)
+
+        deliver(motion_age, sensor_age)
+        app.start("forward", repeat=True)
+        await until(lambda: bool(moves(backend)))
+        now[0] += elapsed / 1000
+        # Let the actual in-flight watchdog inspect the recorded gap.
+        await asyncio.sleep(0.11)
+        assert app.drive is not None and not app.halt.is_set()
+        assert app.blocked() == observations.STALE_OBSERVATIONS  # Not ready for a new step.
+        # The bridge labels samples older than 250 ms stale even when they have a value.
+        deliver(275, 360)
+        assert app.drive is not None and not app.halt.is_set() and app.blocked()
+        now[0] += 0.20  # Oldest input is now 560 ms old and no update has arrived.
+        await until(lambda: app.drive is None)
+        assert len(moves(backend)) == 1 and app.drive_status == "Stop confirmed by bridge"
+        with pytest.raises(ValueError, match="stale"):
+            app.start("forward")
+
+
+async def test_late_walking_and_sonar_discovery_without_user_reconnect(socket_rig, tmp_path):
+    async with socket_rig() as (url, core, backend):
+        discovered = dict(core.info)
+        await core.backend_event("connection", {**discovered, "locomotion": {}, "sonar": {}})
+        app = Wanderer(url, tmp_path, faces=False, report=lambda _: None)
+        app.observer = asyncio.create_task(app.watch())
+        try:
+            await until(lambda: app.ready)
+            assert not app.can_move and not backend.sonar_calls
+            generation = core.generation
+            await core.backend_event("connection", discovered)
+            await until(lambda: app.ready and app.can_move and app.blocked() is None)
+            assert core.generation == generation
+            assert len(backend.sonar_calls) == 1 and backend.sonar_calls[0]["enabled"]
+            assert not moves(backend)
+        finally:
+            await app.close()
+
+
+async def test_auto_drive_keeps_turn_direction_until_clear(wanderer_rig):
+    async with wanderer_rig() as (app, _, backend, _, _):
+        forward = backend.sink
+
+        # Changing heading swaps the clearer side until both sides see open space.
+        async def samples(kind, data):
+            if kind == "sample" and "sensors" in data["groups"]:
+                phase = len(moves(backend))
+                distances = [(0.4, 0.65), (0.65, 0.4), (0.7, 0.8), (0.65, 0.4)]
+                for name, value in zip(("left", "right"), distances[min(phase, 3)], strict=True):
+                    data["groups"]["sensors"]["readings"]["sonar." + name] = {
+                        "value": value,
+                        "quality": "measured",
+                        "reason": None,
+                    }
+            await forward(kind, data)
+
+        backend.sink = samples
+        await until(lambda: app.observation and app.observation.ranges[0].distance == 0.4)
+        app.start("auto", repeat=True)
+        await until(lambda: len(moves(backend)) >= 4)
+        app.stop()
+        await app.join_drive()
+        assert [call["payload"]["move"]["yaw"] for call in moves(backend)[:4]] == [
+            -0.25,
+            -0.25,
+            0,
+            0.25,
+        ]
+
+
+async def test_reconnect_can_reopen_ended_observer_and_preserves_unknown_stop(wanderer_rig):
+    async with wanderer_rig() as (app, _, backend, _, _):
+        app.observer.cancel()
+        await asyncio.gather(app.observer, return_exceptions=True)
+        assert app.client is None and not app.ready
+        app.mark_unknown("Previous walk outcome unknown")
+        app.reconnect()
+        await until(lambda: app.ready and app.blocked() is None)
+        assert app.uncertain and "acknowledge" in app.status()
+        assert not moves(backend)
+
+
+async def test_auto_drive_stops_search_if_no_forward_path(wanderer_rig, monkeypatch):
+    monkeypatch.setattr("wanderer.app.MAX_AVOIDANCE_TURNS", 3)
+    async with wanderer_rig() as (app, _, backend, _, _):
+        app.start("auto", repeat=True)
+        await asyncio.wait_for(app.join_drive(), 5)
+        assert len(moves(backend)) == 3
+        assert "No clear forward path" in app.status()
+        assert not app.uncertain
+
+
+async def test_reconnect_interrupts_unfinished_observation_setup(wanderer_rig, monkeypatch):
+    async with wanderer_rig() as (app, _, backend, _, _):
+        entered = asyncio.Event()
+        observe = app.observe_connection
+
+        async def stalled_setup(stack):
+            entered.set()
+            await asyncio.Future()
+
+        monkeypatch.setattr(app, "observe_connection", stalled_setup)
+        app.reconnect()
+        await asyncio.wait_for(entered.wait(), 5)
+        monkeypatch.setattr(app, "observe_connection", observe)
+        app.reconnect()
+        await until(lambda: app.ready and app.blocked() is None)
+        assert not moves(backend)
+
+
+async def test_reconnect_during_walk_settles_move_before_new_session(wanderer_rig):
+    async with wanderer_rig(duration=2) as (app, core, backend, _, _):
+        old = app.client.session_id
+        app.start("auto", repeat=True)
+        await until(lambda: bool(moves(backend)))
+        app.reconnect()
+        await until(lambda: app.ready and app.client.session_id != old and app.blocked() is None)
+        assert app.drive is None and not app.uncertain
+        assert app.drive_status == "Stop confirmed by bridge"
+        assert len(moves(backend)) == 1 and "locomotion" not in core.resources
+
+
+@pytest.mark.parametrize("active_state", ["solitary", "interactive"])
+async def test_startup_disables_only_life_and_never_starts_walking(
+    socket_rig, tmp_path, active_state
+):
+    async with socket_rig(duration=0.5) as (url, _, backend):
+        backend.autonomy_state["life_state"] = active_state
+        before = dict(backend.autonomy_state)
+        app = Wanderer(url, tmp_path, faces=False, report=lambda _: None)
+        app.observer = asyncio.create_task(app.watch())
+        try:
+            await until(lambda: bool(backend.calls))
+            with pytest.raises(ValueError, match="Autonomous Life"):
+                app.start("forward")
+            await until(lambda: app.ready and app.blocked() is None)
+            assert backend.autonomy_state == {**before, "life_state": "disabled"}
+            assert [call["action"] for call in backend.calls] == ["autonomy"]
+            assert backend.calls[0]["payload"]["settings"] == {"life_state": "disabled"}
+            app.reconnect()
+            await until(lambda: app.ready and app.blocked() is None)
+        finally:
+            await app.close()
+        assert [call["action"] for call in backend.calls] == ["autonomy"]
+        assert backend.autonomy_state["life_state"] == "disabled"
+
+
+async def test_startup_waits_for_life_discovery_and_respects_safeguard(socket_rig, tmp_path):
+    async with socket_rig() as (url, _, backend):
+        backend.autonomy_state["life_state"] = None
+        app = Wanderer(url, tmp_path, faces=False, report=lambda _: None)
+        app.observer = asyncio.create_task(app.watch())
+        try:
+            await until(lambda: app.ready and app.observation is not None)
+            with pytest.raises(ValueError, match="Waiting for Autonomous Life"):
+                app.start("forward")
+            backend.autonomy_state["life_state"] = "safeguard"
+            await until(lambda: "safeguard" in app.status())
+            assert not backend.calls
+            backend.autonomy_state["life_state"] = "solitary"
+            await until(lambda: app.blocked() is None)
+            assert [call["action"] for call in backend.calls] == ["autonomy"]
+            backend.motion_state.update(awake=False, posture="Crouch", posture_family="Crouching")
+            await until(lambda: "needs to stand" in app.status())
+            assert len(backend.calls) == 1
+            app.start("forward")
+            await app.join_drive()
+            assert [c["payload"].get("kind", c["action"]) for c in backend.calls[1:]] == [
+                "wake",
+                "posture",
+                "walk",
+            ]
+            assert backend.motion_state["posture_family"] == "Standing"
+        finally:
+            await app.close()
+
+
+async def test_failed_life_transition_blocks_driving_without_replaying(socket_rig, tmp_path):
+    async with socket_rig() as (url, _, backend):
+        backend.fail_next = "rejected"
+        app = Wanderer(url, tmp_path, faces=False, report=lambda _: None)
+        app.observer = asyncio.create_task(app.watch())
+        try:
+            await until(lambda: "Could not confirm" in app.status())
+            with pytest.raises(ValueError, match="Could not confirm"):
+                app.start("forward")
+            app.reconnect()
+            await until(lambda: app.ready and app.life_state == "solitary")
+            assert "Could not confirm" in app.status()
+            assert [call["action"] for call in backend.calls] == ["autonomy"]
+        finally:
+            await app.close()
+
+
+async def test_stopping_during_wake_does_not_stand_or_walk(wanderer_rig):
+    async with wanderer_rig(duration=1) as (app, _, backend, _, _):
+        backend.motion_state.update(awake=False, posture="Crouch", posture_family="Crouching")
+        await until(lambda: app.observation.needs_stand)
+        app.start("auto", repeat=True)
+        await until(lambda: any(c["payload"].get("kind") == "wake" for c in backend.calls))
+        app.stop()
+        await app.join_drive()
+        assert not moves(backend)
+        assert not any(c["payload"].get("kind") == "posture" for c in backend.calls)
+
+
+async def test_stand_without_confirmed_standing_pose_does_not_walk(wanderer_rig):
+    async with wanderer_rig() as (app, _, backend, _, _):
+        backend.motion_state.update(awake=True, posture="Sit", posture_family="Sitting")
+        backend.posture_reached = False
+        await until(lambda: app.observation.needs_stand)
+        app.start("forward")
+        await app.join_drive()
+        assert [c["payload"].get("kind", c["action"]) for c in backend.calls] == ["posture"]
+
+
+async def test_obstacle_seen_from_standing_prevents_first_step(wanderer_rig):
+    async with wanderer_rig() as (app, _, backend, messages, _):
+        backend.motion_state.update(awake=False, posture="Crouch", posture_family="Crouching")
+        forward = backend.sink
+
+        async def obstacle_after_stand(kind, data):
+            if kind == "sample" and backend.motion_state["posture_family"] == "Standing":
+                data["groups"]["sensors"]["readings"]["sonar.left"] = {
+                    "value": 0.2,
+                    "quality": "measured",
+                    "reason": None,
+                }
+            await forward(kind, data)
+
+        backend.sink = obstacle_after_stand
+        await until(lambda: app.observation.needs_stand)
+        app.start("auto", repeat=True)
+        await app.join_drive()
+        assert backend.motion_state["posture_family"] == "Standing"
+        assert not moves(backend)
+        assert "Obstacle within the stop threshold" in messages

@@ -5,8 +5,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from nao_bridge_client import Odometry, State
+from nao_bridge_client.models import StateGroup
 
-FRESH_MS = 350
+START_MAX_AGE_MS = 350
+MOVE_MAX_AGE_MS = 550
 STALE_OBSERVATIONS = "Odometry or sensor observations are stale"
 NEAR_M = 0.30
 CAUTION_M = 0.55
@@ -54,7 +56,9 @@ class Observation:
     bumpers: tuple[bool | None, bool | None]
     grounded: bool | None
     moving: bool | None
-    fresh_until: float
+    awake: bool | None
+    posture_family: str | None
+    oldest_sample_at: float
     received_at: float
     sample_bridge_time_ms: float
     bridge_queue_ms: float
@@ -66,7 +70,7 @@ class Observation:
         motion, sensors = state.groups["motion"], state.groups["sensors"]
         pose = None
         movement = None
-        if motion.quality == "fresh" and motion.value is not None:
+        if has_timed_value(motion):
             raw = motion.value.get("odometry")
             if raw is not None:
                 odometry = Odometry.model_validate(raw)
@@ -81,12 +85,11 @@ class Observation:
                         odometry.pose.yaw,
                     )
             movement = boolean(motion.value.get("locomotion_active"))
-        sensor = sensors.value if sensors.quality == "fresh" and sensors.value is not None else {}
+        sensor = sensors.value if has_timed_value(sensors) else {}
         touch, readings = sensor.get("touch", {}), sensor.get("readings", {})
         left, right = (sonar(readings.get(name, {})) for name in SONAR_IDS)
         ages = [group.age_ms for group in (motion, sensors) if group.age_ms is not None]
         queued = max(0.0, sent_at_ms - state.bridge_time_ms)
-        budget = max(0.0, (FRESH_MS - max(ages, default=FRESH_MS) - queued) / 1000)
         received_at = time.monotonic()
         return cls(
             pose,
@@ -95,7 +98,9 @@ class Observation:
             (boolean(touch.get(BUMPER_IDS[0])), boolean(touch.get(BUMPER_IDS[1]))),
             boolean(readings.get("foot.contact", {}).get("value")),
             movement,
-            received_at + budget,
+            boolean(motion.value.get("awake")) if has_timed_value(motion) else None,
+            motion.value.get("posture_family") if has_timed_value(motion) else None,
+            received_at - (max(ages, default=math.inf) + queued) / 1000,
             received_at,
             state.bridge_time_ms,
             queued,
@@ -117,7 +122,14 @@ class Observation:
             f"local elapsed {elapsed_ms:.0f} ms, bridge sample {self.sample_bridge_time_ms:.1f} ms"
         )
 
-    def blocked(self) -> str | None:
+    def within_age_limit(self, limit_ms: int) -> bool:
+        return time.monotonic() < self.oldest_sample_at + limit_ms / 1000
+
+    @property
+    def needs_stand(self) -> bool:
+        return self.awake is False or self.posture_family in {"Sitting", "Crouching"}
+
+    def blocked(self, *, during_move: bool = False, preparing: bool = False) -> str | None:
         if any(pressed is True for pressed in self.bumpers):
             return "Foot bumper pressed"
         if self.grounded is False:
@@ -126,17 +138,43 @@ class Observation:
             return "Obstacle within the stop threshold"
         if (
             self.pose is None
-            or "stale" in self.group_quality
-            or time.monotonic() >= self.fresh_until
+            or (not during_move and "stale" in self.group_quality)
+            or not self.within_age_limit(MOVE_MAX_AGE_MS if during_move else START_MAX_AGE_MS)
         ):
             return STALE_OBSERVATIONS
         if self.grounded is None:
             return "Foot contact state unavailable"
         if any(pressed is None for pressed in self.bumpers):
             return "Foot bumper state unavailable"
-        if not all(range_.usable for range_ in self.ranges):
+        if preparing and self.moving is not False:
+            return "Awaiting idle locomotion before standing"
+        if not during_move:
+            if self.awake is None or self.posture_family not in {
+                "Sitting",
+                "Standing",
+                "Crouching",
+            }:
+                return "Awaiting a known standing, sitting or crouching posture and motor state"
+            if self.needs_stand and not preparing:
+                return "NAO needs to stand. Use step or start to prepare and drive"
+        if during_move and self.awake is False and not preparing:
+            return "NAO is resting"
+        if not preparing and not all(range_.usable for range_ in self.ranges):
             return "Sonar readings are warming, stale or unavailable"
         return None
+
+
+def has_timed_value(group: StateGroup) -> bool:
+    return (
+        group.value is not None
+        and group.age_ms is not None
+        and group.age_ms >= 0
+        and group.sampled_bridge_time_ms is not None
+        and (
+            group.quality == "fresh"
+            or (group.quality == "stale" and group.reason == "sample_too_old")
+        )
+    )
 
 
 def boolean(value: Any) -> bool | None:
@@ -195,7 +233,7 @@ class LocalMap:
 
     def add(self, observation: Observation) -> bool:
         pose = observation.pose
-        if pose is None:
+        if pose is None or observation.group_quality[0] != "fresh":
             return False
         changed = self.identity is not None and self.identity != pose.identity
         if self.identity != pose.identity:
@@ -206,7 +244,11 @@ class LocalMap:
             return changed
         self.path.append(pose)
         sensor_time = observation.sensor_time_ms
-        if sensor_time is not None and abs(sensor_time - pose.at_ms) <= 150:
+        if (
+            observation.group_quality[1] == "fresh"
+            and sensor_time is not None
+            and abs(sensor_time - pose.at_ms) <= 150
+        ):
             for sensor, bearing in zip(observation.ranges, (0.35, -0.35), strict=True):
                 if sensor.quality == "measured" and sensor.distance is not None:
                     self.ray(pose, bearing, sensor.distance)
