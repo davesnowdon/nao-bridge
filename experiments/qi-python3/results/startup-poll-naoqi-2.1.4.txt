@@ -1,0 +1,9 @@
+start-up 1, broker launched about 3 s after the clients:
+  qi 3.1.5 0.0-2.9s Connect error: 111: Connection refused x15; 3.1-6.7s ok x18; 6.9-6.9s disconnected x1; 7.1-30.0s ok x110
+  qi 1.6.7 0.0-2.6s Connect error: 111: Connection refused x14; 2.8-16.1s ok x64; 16.3-16.3s disconnected x1; 16.5-29.9s ok x65
+start-up 2, broker launched about 3 s after the clients:
+  qi 3.1.5 0.0-2.8s Connect error: 111: Connection refused x15; 3.0-29.9s ok x127
+  qi 1.6.7 0.0-2.6s Connect error: 111: Connection refused x14; 2.8-29.8s ok x128
+start-up 3, broker launched about 3 s after the clients:
+  qi 3.1.5 0.0-2.8s Connect error: 111: Connection refused x15; 3.1-29.8s ok x127
+  qi 1.6.7 0.0-2.4s Connect error: 111: Connection refused x13; 2.6-29.8s ok x129

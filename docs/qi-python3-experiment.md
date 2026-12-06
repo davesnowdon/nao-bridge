@@ -38,8 +38,10 @@ client for the protocol.
 | Baseline image | Built from `d3b6393` |
 
 Both brokers were given a loopback address for qi messaging. They still open
-other ports on every interface, which the
-[README](../experiments/qi-python3/README.md) lists. Each simulates a NAO body, so `ALMotion`, `ALRobotPosture`, `ALTextToSpeech`, `ALVideoDevice` and
+other ports on every interface: the 2.1.4 broker listens on `0.0.0.0:15000`, and
+the 2.8.7 broker starts a gateway on `0.0.0.0:9559`, the standard NAOqi port,
+and a service on a random port. They ran on a trusted network and were stopped
+after each run. Each simulates a NAO body, so `ALMotion`, `ALRobotPosture`, `ALTextToSpeech`, `ALVideoDevice` and
 `ALMemory` answer; speech and camera output are stubs. Neither desktop SDK
 provides `ALAudioDevice` or `ALSpeechRecognition`.
 
@@ -119,14 +121,15 @@ session's `disconnected` signal fired, `isConnected()` returned false and the
 next call raised `RuntimeError: Socket is not connected`. A new session
 connected after a restart.
 
-## Observations left open
+## Behaviour of the desktop brokers
 
-- **One connection failed.** A single `qi` 3.1.5 connection to the 2.1.4 broker
-  ended with `RuntimeError: disconnected`, out of more than 200 made during the
-  day. It happened as two clients started at the same moment. Sixty simultaneous
-  processes and forty simultaneous threads did not reproduce it, and the
-  production binding was not run often enough to say that it never does the
-  same.
+- **The 2.1.4 broker occasionally drops a new connection, whichever binding
+  makes it.** The client sees `RuntimeError: disconnected` from `connect`. It
+  first appeared as a single failed `qi` 3.1.5 connection. With both bindings
+  opening a session five times a second across three broker start-ups, each
+  binding lost one connection out of about 380. The two failures came at
+  different moments and the next attempt succeeded each time. A client of either binding should retry a failed
+  connection.
 - **The 2.8.7 desktop broker handles a burst of new connections badly, whichever
   binding makes them.** With `qi` 1.6.7, 32 of 40 simultaneous connections timed
   out. In an earlier run a burst of 20 `qi` 3.1.5 connections was followed by
@@ -145,6 +148,9 @@ connected after a restart.
   it from source. Of 200 distinctive log messages taken from the 4.0.5 source,
   140 appear verbatim in the shipped library. That is strong evidence, not
   proof: the builds are not reproducible bit for bit.
+- The `qi` 1.6.7 wheel that the agent uses was not examined to the same depth.
+  The libqi repository has a matching `qi-framework-v1.6.7` tag and the wheel
+  ships its own `libqi.so`; the two were not compared.
 - There is no CPython 3.13 wheel. The image's API process runs CPython 3.13.18,
   so loading the binding in that process would need a source build or a second
   interpreter.
@@ -172,6 +178,141 @@ is the 1.x line. The classes used here (`Session`, `Future`, `Signal`,
   [libqi-python README](https://github.com/aldebaran/libqi-python#readme) and
   the source.
 
+## Using `qi` 3.1.5: notes for a developer
+
+This is what to tell someone who wants to talk to a NAO from Python 3 without
+the bridge. Each kind of call below ran against the 2.1.4 desktop broker.
+
+For most applications the bridge is still the better starting point: it works
+from any language and from a browser, arbitrates between programs, reports
+honest outcomes for stop and cancel, and hides the differences between
+firmware generations. Direct `qi` suits a single Python program that needs a
+NAOqi method the bridge does not expose.
+
+### Install
+
+```sh
+uv venv --python 3.12
+uv pip install qi==3.1.5
+```
+
+- Use CPython 3.7 to 3.12 on Linux x86_64, or CPython 3.12 on an Apple silicon
+  Mac. Nothing else has a wheel: not CPython 3.13, not Linux arm64 (so not a
+  Raspberry Pi), not Windows, not an Intel Mac.
+- The Linux wheel is self-contained. It bundles libqi 4.0.5, Boost 1.83 and
+  OpenSSL 3, and needs no system packages and no Aldebaran SDK.
+- The old `naoqi` module and its `ALProxy` interface are not part of this
+  package. Everything goes through a `qi.Session`.
+- Keep a copy of the wheel. The vendor no longer exists and PyPI is the only
+  place it is published.
+
+### Connect and call
+
+```python
+import qi
+
+session = qi.Session()
+session.connect("tcp://ROBOT:9559")
+
+speech = session.service("ALTextToSpeech")
+speech.say("Hello")  # blocks until the robot has finished speaking
+
+motion = session.service("ALMotion")
+print(motion.getAngles("Head", True))
+```
+
+- Method names and arguments are those of the NAOqi API for the robot's
+  firmware, so the NAOqi 2.1 or 2.8 reference applies, not the binding's
+  version.
+- A refused connection raises `RuntimeError: Connect error: 111: Connection
+  refused` at once. A robot error also arrives as `RuntimeError`, with NAOqi's
+  message as the text.
+- Retry a connection that fails with `RuntimeError: disconnected`. The 2.1.4
+  desktop broker dropped one new connection in about 380 for each binding.
+- The warning `qi.path.sdklayout: No Application was created` on start-up is
+  harmless.
+- `qi.Application(["name", "--qi-url=tcp://ROBOT:9559"])`, then `app.start()`
+  and `app.session`, is the other way to get a connected session. It adds
+  command-line handling.
+
+### Call without blocking
+
+```python
+future = speech.say("A long sentence", _async=True)
+future.value(5000)       # wait up to 5,000 ms; raises "Future timeout." if late
+future.isRunning()
+future.addCallback(lambda done: print(done.value()))
+```
+
+- Any method takes `_async=True` and then returns a `qi.Future`.
+- Always pass a timeout to `value`. Without one, a lost robot blocks the thread
+  for ever.
+- **Do not rely on `future.cancel()` to stop the robot.** On NAOqi 2.1 it does
+  nothing. On 2.8 it stops speech but not a joint interpolation. Call the stop
+  method of the service instead: `stopAll` for speech, `stopMove` for walking,
+  `killTasksUsingResources` for joints. The bridge's agent sends these on a
+  second session, so that a stop never shares a connection with the work it
+  stops, and the probes did the same.
+- `qi.async` is now `qi.runAsync`, because `async` is a reserved word.
+
+### Receive events
+
+```python
+memory = session.service("ALMemory")
+subscriber = memory.subscriber("TouchChanged")
+link = subscriber.signal.connect(lambda value: print(value))
+...
+subscriber.signal.disconnect(link)
+```
+
+- Keep a reference to the subscriber for as long as events are wanted, as the
+  agent does. Whether delivery stops when the object is dropped was not tested.
+- The callback runs on a thread that libqi owns, not the thread that connected
+  it. Hand the value to the application's own queue and return quickly.
+
+### Let the robot call the program
+
+Audio capture and a few other NAOqi features call a service that the client
+hosts.
+
+```python
+class Receiver:
+    def processRemote(self, channels, frames, timestamp, samples):
+        ...
+
+session.listen("tcp://THIS_COMPUTER_IP:0")
+service_id = session.registerService("my_receiver", Receiver())
+...
+session.unregisterService(service_id)
+```
+
+- **Call `listen` first with an address the robot can reach.** Without it the
+  session listens on `127.0.0.1` only and logs a warning, so the robot can never
+  deliver anything. This is the most likely reason for "it registers but
+  nothing arrives".
+- The listening port accepts connections without authentication. Use a trusted
+  network and unregister when finished.
+- Unsubscribe from the robot's service before removing the hosted service, or
+  the robot keeps calling a service that has gone.
+
+### Binary data
+
+- Camera frames and audio buffers arrive as `bytearray`.
+- `bytes` and `bytearray` arguments are sent correctly.
+- A value that NAOqi stores as a string, and that is not valid UTF-8, comes
+  back as text such as `"b'\\x00\\x01'"`, not as bytes. This is the one
+  place where 3.1.5 behaves worse than the old Python 2 binding. Avoid storing
+  binary data in `ALMemory`.
+
+### What is not yet known
+
+The only recorded run of 3.1.5 against a physical robot is the
+[speech cancellation probe on NAO6](hardware-results-2026-11-18.md) of
+18 November 2026. Treat motion, microphone
+capture and speech recognition on a real robot as untested until the
+[hardware check](#hardware-check) has been run, and test stop paths with the
+robot supported and an operator beside it.
+
 ## Not covered
 
 - The robot's own NAOqi 2.1.4.13 build. The robot runs a 32-bit build on
@@ -195,6 +336,16 @@ first, then run it on NAOv5 and on NAO6 with an operator beside the robot:
 python probe_robot.py tcp://ROBOT:9559 --speak --touch \
     --microphone --listen tcp://THIS_COMPUTER_IP:0 --idle 300
 ```
+
+The script cleans up after itself on every exit path: the microphone step uses
+a session of its own and always unsubscribes before it removes its service, and the
+speech steps always cancel and call `stopAll`. The cancellation step fails,
+rather than passes, if speech is still running after `stopAll`.
+
+`probe_desktop.py` has two guards against being pointed at a robot. It accepts
+only a loopback address, and it then refuses to continue if the target reports
+a battery charge, which only a real robot does. The second guard catches a
+loopback tunnel to a robot.
 
 It was run against both desktop brokers with `--speak --desktop` to check the
 script itself; `--desktop` skips the battery read, which only a robot answers.

@@ -12,6 +12,7 @@ Nothing here is part of the bridge or its image.
 | `probe_robot.py` | The supervised check for a physical robot. It never commands a joint. |
 | `idle_and_loss.py` | Holds an idle session, then reports what the client sees when the broker goes away. |
 | `binary_crosscheck.py` | Shows how each binding sends and receives a string that is not valid UTF-8. |
+| `startup_poll.py` | Opens a new session five times a second, to compare the bindings while a broker starts. |
 | `results/` | Output of the runs on 6 December 2026. |
 
 ## Requirements
@@ -74,7 +75,8 @@ ways with `write` or `read` as a second argument.
 expected under both bindings and are discussed in the findings: cancelling a
 motion future, and on 2.8.7 the legacy module callback.
 
-`probe_desktop.py` and `binary_crosscheck.py` keep Python 2 syntax on purpose.
+`probe_desktop.py`, `binary_crosscheck.py` and `startup_poll.py` keep Python 2
+syntax on purpose.
 The local `ruff.toml` stops `ruff format` and the upgrade rules from changing
 them.
 
