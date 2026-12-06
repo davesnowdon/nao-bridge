@@ -1,0 +1,2 @@
+tcp://127.0.0.1:9614 after 300 s idle: connected=True version=2.1.4 signal_delivered=True disconnected_fired=False
+tcp://127.0.0.1:9614 broker loss: disconnected signal fired, isConnected=False, a call raised RuntimeError: Socket is not connected

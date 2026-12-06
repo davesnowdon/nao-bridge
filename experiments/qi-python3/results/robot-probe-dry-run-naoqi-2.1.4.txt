@@ -1,0 +1,13 @@
+client qi 3.1.5, python 3.12.12, target tcp://127.0.0.1:9614
+connect two sessions             PASS  6 ms
+versions and services            PASS  ALMemory.version=2.1.4, ALSystem=absent, 63 services
+read joints, postures, battery   PASS  26 joints, 9 postures, battery not read on a desktop broker
+error from robot is raised       PASS  	Data not found QiProbe/NoSuchKey
+camera frame                     PASS  320x240x3, 230400 bytes as bytearray, 2 distinct sample values
+touch signal from robot          SKIP  not requested
+speech completes                 PASS  future value after 0.6 s (operator: was it audible?)
+[W] qimessaging.remoteobject: Remote end does not support cancelable calls.
+speech cancel and stopAll        PASS  running at 1.5 s; after cancel() alone for 1 s: running (ended=False); after stopAll: say value, stopAll value, 1106 ms (operator: did speech stop early?)
+microphone callback from robot   SKIP  not requested
+idle then call                   SKIP  not requested
+close and reconnect              PASS  new session read version 2.1.4

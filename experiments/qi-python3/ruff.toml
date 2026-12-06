@@ -1,0 +1,11 @@
+extend = "../../ruff.toml"
+
+# These two files also run under Python 2 with qi 1.6.7 as the baseline, so the
+# Python 3 upgrade rules and the formatter (which drops u"" prefixes) must not
+# touch them.
+[format]
+exclude = ["probe_desktop.py", "binary_crosscheck.py"]
+
+[lint.per-file-ignores]
+"probe_desktop.py" = ["UP", "E501", "SIM105"]
+"binary_crosscheck.py" = ["UP"]

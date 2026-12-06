@@ -1,0 +1,13 @@
+qi 3.1.5 wrote QiProbe/Binary/bytes as bytes
+qi 3.1.5 wrote QiProbe/Binary/bytearray as bytearray
+qi 1.6.7 read QiProbe/Binary/bytes as str '\x00\x01\xfeabc'
+qi 1.6.7 read QiProbe/Binary/bytearray as str '\x00\x01\xfeabc'
+qi 3.1.5 read QiProbe/Binary/bytes as str "b'\\x00\\x01\\xfeabc'"
+qi 3.1.5 read QiProbe/Binary/bytearray as str "b'\\x00\\x01\\xfeabc'"
+
+qi 1.6.7 wrote QiProbe/Binary/bytes as str
+qi 1.6.7 wrote QiProbe/Binary/bytearray as bytearray
+qi 1.6.7 read QiProbe/Binary/bytes as str '\x00\x01\xfeabc'
+qi 1.6.7 read QiProbe/Binary/bytearray as str '\x00\x01\xfeabc'
+qi 3.1.5 read QiProbe/Binary/bytes as str "b'\\x00\\x01\\xfeabc'"
+qi 3.1.5 read QiProbe/Binary/bytearray as str "b'\\x00\\x01\\xfeabc'"

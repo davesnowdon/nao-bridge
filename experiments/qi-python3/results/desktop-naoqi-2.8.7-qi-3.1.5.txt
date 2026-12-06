@@ -1,0 +1,17 @@
+connect two sessions               PASS  10 ms, client qi 3.1.5
+version and service list           PASS  ALMemory.version=2.8, 113 services
+typed values round trip            PASS  int, float, bool, non-ASCII text, nested list
+non-UTF-8 string round trip        FAIL  assertion: a non-UTF-8 string came back as text of length 861336, starting "b'\\x00\\x07\\x"
+error from robot is raised         PASS  RuntimeError: ALMemory::getData Data not found QiProbe/NoSuchKey
+plain motion and posture reads     PASS  20 joints, 4 postures, HeadYaw limits [-2.086, 2.086]
+async motion runs to completion    PASS  future value, HeadYaw command 0.401
+cancel an in-flight motion future  FAIL  assertion: future running within 2 s=False; angle 0.118 at cancel, 0.759 then 1.122, still moving=True
+kill motion from the safety session PASS  original future ended as value in 22 ms, head stopped at 0.917
+walk then stopMove                 PASS  inactive 158 ms after stopMove, moveTo future value
+speech future and stopAll          PASS  say running at 0.5 s, then canceled after cancel; stopAll error: Future has already been set.; 520 ms total
+signal from robot to client        PASS  3 events in order, none after disconnect
+client-hosted service called by peer PASS  registered as #114, second session delivered 4096 raw bytes as bytearray
+robot calls client-hosted module   FAIL  assertion: broker never called the client module
+camera frame                       PASS  320x240x3, 230400 bytes as bytearray
+burst of 2000 calls on 8 threads   PASS  16799 calls per second
+close sessions                     PASS  closed, then a new session connected and read version 2.8
